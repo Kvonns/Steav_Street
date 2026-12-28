@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#FBF4E4" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Steav Street — Cambodia Crossy Road</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-mode="title" data-biome="phnom_penh">
+  <div id="game-root">
+    <!-- Full-viewport live game canvas -->
+    <canvas id="game-canvas" aria-label="Steav Street Cambodia Crossy Road canvas"></canvas>
+
+    <!-- Non-blocking subtle warm framing scrim (keeps traffic crisp & visible) -->
+    <div id="canvas-scrim" aria-hidden="true"></div>
+
+    <!-- Floating milestone & celebratory toast layer -->
+    <div id="toast-layer" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- Minimal top in-game HUD -->
+    <header id="hud" aria-label="Game stats">
+      <div class="hud-group hud-left">
+        <div class="hud-pill hud-score-pill" title="Current score">
+          <span class="hud-score-value" id="hud-score">0</span>
+        </div>
+        <div class="hud-pill hud-best-pill" title="Best score">
+          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 4h12v3a6 6 0 0 1-5 5.91V16h3v2H8v-2h3v-3.09A6 6 0 0 1 6 7V4zm-2 1h2v3H4V5zm14 0h2v3h-2V5z" fill="#E6A82E" stroke="#2D221C" stroke-width="1.8" stroke-linejoin="round" />
+          </svg>
+          <span id="hud-best">0</span>
+        </div>
+        <div class="hud-pill hud-coin-pill" title="Merit coins">
+          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" fill="#F7C957" stroke="#2D221C" stroke-width="2" />
+            <circle cx="12" cy="12" r="5.5" fill="none" stroke="#B87A14" stroke-width="1.6" />
+            <path d="M12 8.2l1.4 2.4 2.4 1.4-2.4 1.4L12 15.8l-1.4-2.4L8.2 12l2.4-1.4L12 8.2z" fill="#2D221C" />
+          </svg>
+          <span id="hud-coins">0</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <div class="hud-pill hud-biome-pill" id="hud-biome-pill" title="Distance and district">
+          <span class="biome-dot" aria-hidden="true"></span>
+          <span id="hud-km">0.0 km</span>
+          <span class="biome-sep" aria-hidden="true">·</span>
+          <span id="hud-biome">Phnom Penh</span>
+        </div>
+
+        <button type="button" class="icon-btn" id="btn-mute" aria-label="Mute sound" aria-pressed="false" title="Mute / Unmute (M)">
+          <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9.5h4L13 5v14l-5-4.5H4v-5z" fill="#2D221C" />
+            <path d="M16.2 8.8a4.5 4.5 0 0 1 0 6.4M18.8 6.2a8.2 8.2 0 0 1 0 11.6" fill="none" stroke="#2D221C" stroke-width="2.3" stroke-linecap="round" />
+          </svg>
+          <svg class="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9.5h4L13 5v14l-5-4.5H4v-5z" fill="#C94A38" />
+            <path d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke="#C94A38" stroke-width="2.5" stroke-linecap="round" />
+          </svg>
+        </button>
+
+        <button type="button" class="icon-btn" id="btn-pause" aria-label="Pause game" aria-pressed="false" title="Pause (P / Esc)">
+          <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="6" y="5" width="4.5" height="14" rx="1.2" fill="#2D221C" />
+            <rect x="13.5" y="5" width="4.5" height="14" rx="1.2" fill="#2D221C" />
+          </svg>
+          <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7 5l12 7-12 7V5z" fill="#2D221C" stroke="#2D221C" stroke-width="1.4" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Title Screen Overlay (airy & transparent so live traffic shines behind!) -->
+    <section id="overlay-title" class="overlay" aria-label="Title screen">
+      <div class="title-top">
+        <div class="title-badge">
+          <div class="khmer-trim" aria-hidden="true"></div>
+          <div class="title-ornament" aria-hidden="true">
+            <svg viewBox="0 0 64 20" width="54" height="17">
+              <path d="M32 2l6 8-6 8-6-8 6-8z" fill="#E6A82E" stroke="#2D221C" stroke-width="2" />
+              <path d="M20 7l4 3-4 3-4-3 4-3zM44 7l4 3-4 3-4-3 4-3z" fill="#C94A38" stroke="#2D221C" stroke-width="1.8" />
+              <path d="M2 10h11M51 10h11" stroke="#2D221C" stroke-width="2.2" stroke-linecap="round" />
+            </svg>
+          </div>
+          <h1 class="game-title">STEAV STREET</h1>
+          <p class="game-subtitle">Cambodia Crossy Road</p>
+        </div>
+
+        <div class="title-best-chip" id="title-best-chip" hidden>
+          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 4h12v3a6 6 0 0 1-5 5.91V16h3v2H8v-2h3v-3.09A6 6 0 0 1 6 7V4z" fill="#E6A82E" stroke="#2D221C" stroke-width="1.8" stroke-linejoin="round" />
+          </svg>
+          <span>Best <strong id="title-best-value">0</strong></span>
+        </div>
+      </div>
+
+      <div class="title-dock">
+        <div class="picker-panel">
+          <div class="picker-label">Choose your traveler</div>
+          <div class="char-picker" id="char-picker" role="group" aria-label="Choose playable character">
+            <button type="button" class="char-card is-selected" data-char="monk" aria-pressed="true">
+              <span class="char-thumb">
+                <img src="assets/sprites/monk.png" alt="Buddhist Monk" />
+                <span class="char-fallback" aria-hidden="true">M</span>
+              </span>
+              <span class="char-name">Monk</span>
+            </button>
+            <button type="button" class="char-card" data-char="stray_dog" aria-pressed="false">
+              <span class="char-thumb">
+                <img src="assets/sprites/stray_dog.png" alt="Stray Street Dog" />
+                <span class="char-fallback" aria-hidden="true">D</span>
+              </span>
+              <span class="char-name">Stray Dog</span>
+            </button>
+            <button type="button" class="char-card" data-char="steav" aria-pressed="false">
+              <span class="char-thumb">
+                <img src="assets/sprites/youngster_samurai.png" alt="Steav (Samurai on Honda Dream)" />
+                <span class="char-fallback" aria-hidden="true">S</span>
+              </span>
+              <span class="char-name">Steav</span>
+            </button>
+          </div>
+        </div>
+
+        <button type="button" class="btn-chunky btn-play" id="btn-play">
+          <svg class="btn-play-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 4.5l13 7.5-13 7.5v-15z" fill="#2D221C" stroke="#2D221C" stroke-width="1.2" stroke-linejoin="round" />
+          </svg>
+          <span>PLAY</span>
+        </button>
+
+        <div class="key-hint">
+          <span class="hint-chip">Arrow Keys</span>
+          <span class="hint-dot" aria-hidden="true">/</span>
+          <span class="hint-chip">WASD</span>
+          <span class="hint-dot" aria-hidden="true">/</span>
+          <span class="hint-chip">Swipe</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause Modal Overlay -->
+    <section id="overlay-pause" class="overlay overlay-dim" aria-label="Game paused" hidden>
+      <div class="modal-card pause-card">
+        <div class="khmer-trim" aria-hidden="true"></div>
+        <h2 class="modal-title">PAUSED</h2>
+        <div class="pause-stats">
+          <div class="mini-stat">
+            <span class="mini-stat-label">Score</span>
+            <span class="mini-stat-value" id="pause-score">0</span>
+          </div>
+          <div class="mini-stat">
+            <span class="mini-stat-label">Coins</span>
+            <span class="mini-stat-value" id="pause-coins">0</span>
+          </div>
+          <div class="mini-stat">
+            <span class="mini-stat-label">Dist</span>
+            <span class="mini-stat-value" id="pause-km">0.0 km</span>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-chunky btn-gold" id="btn-resume">RESUME</button>
+          <button type="button" class="btn-chunky btn-cream" id="btn-pause-restart">RESTART</button>
+        </div>
+        <p class="modal-hint">Press <strong>P</strong> or <strong>Esc</strong> to continue · <strong>M</strong> to mute</p>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section id="overlay-gameover" class="overlay overlay-dim" aria-label="Game over" hidden>
+      <div class="modal-card gameover-card">
+        <div class="khmer-trim" aria-hidden="true"></div>
+        <div class="new-best-ribbon" id="go-new-best" hidden>NEW BEST!</div>
+
+        <div class="go-header">
+          <div class="culprit-frame" id="go-culprit-wrap">
+            <img id="go-culprit-img" src="assets/sprites/tuktuk.png" alt="" />
+            <div id="go-culprit-emblem" class="culprit-emblem" aria-hidden="true" hidden></div>
+          </div>
+          <div class="go-headline">
+            <h2 class="go-title">OUCH!</h2>
+            <p class="go-reason" id="go-reason">Bonked by a TukTuk!</p>
+          </div>
+        </div>
+
+        <div class="go-stats-grid">
+          <div class="stat-box stat-box-accent">
+            <span class="stat-label">Score</span>
+            <span class="stat-value" id="go-score">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Best</span>
+            <span class="stat-value" id="go-best">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Merit Coins</span>
+            <span class="stat-value" id="go-coins">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Distance</span>
+            <span class="stat-value" id="go-dist">0.0 km</span>
+          </div>
+        </div>
+
+        <div class="go-char-strip" id="go-char-picker" role="group" aria-label="Switch traveler"></div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn-chunky btn-gold btn-wide" id="btn-restart">
+            <span>PLAY AGAIN</span>
+            <span class="btn-key-sub">Space / Enter</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Mobile / Touch D-Pad -->
+    <nav id="touch-controls" aria-label="Movement controls">
+      <div class="dpad">
+        <button type="button" class="dpad-btn dpad-up" data-dir="up" aria-label="Hop forward">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 6l7 9H5l7-9z" fill="#2D221C" stroke="#2D221C" stroke-width="1.5" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button type="button" class="dpad-btn dpad-left" data-dir="left" aria-label="Hop left">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 12l9-7v14l-9-7z" fill="#2D221C" stroke="#2D221C" stroke-width="1.5" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button type="button" class="dpad-btn dpad-down" data-dir="down" aria-label="Hop back">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 18l-7-9h14l-7 9z" fill="#2D221C" stroke="#2D221C" stroke-width="1.5" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button type="button" class="dpad-btn dpad-right" data-dir="right" aria-label="Hop right">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 12l-9 7V5l9 7z" fill="#2D221C" stroke="#2D221C" stroke-width="1.5" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Classic script tags in exact load order -->
+  <script src="src/config.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/map.js"></script>
+  <script src="src/entities.js"></script>
+  <script src="src/vehicle_anim.js"></script>
+  <script src="src/renderer.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/game.js"></script>
+</body>
+</html>

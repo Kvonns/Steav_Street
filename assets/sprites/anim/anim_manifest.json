@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "vehicles": {
+    "tuktuk": { "frames": ["assets/sprites/anim/tuktuk_0.png", "assets/sprites/anim/tuktuk_1.png", "assets/sprites/anim/tuktuk_2.png", "assets/sprites/anim/tuktuk_3.png"], "fps": 10, "w": 373, "h": 392, "anchorX": 0.461, "anchorY": 0.893, "facing": "left" },
+    "romork": { "frames": ["assets/sprites/anim/romork_0.png", "assets/sprites/anim/romork_1.png", "assets/sprites/anim/romork_2.png", "assets/sprites/anim/romork_3.png"], "fps": 9, "w": 392, "h": 344, "anchorX": 0.49, "anchorY": 0.873, "facing": "left" },
+    "camry": { "frames": ["assets/sprites/anim/camry_0.png", "assets/sprites/anim/camry_1.png", "assets/sprites/anim/camry_2.png", "assets/sprites/anim/camry_3.png"], "fps": 12, "w": 392, "h": 232, "anchorX": 0.481, "anchorY": 0.859, "facing": "left" },
+    "truck": { "frames": ["assets/sprites/anim/truck_0.png", "assets/sprites/anim/truck_1.png", "assets/sprites/anim/truck_2.png", "assets/sprites/anim/truck_3.png"], "fps": 8, "w": 392, "h": 314, "anchorX": 0.481, "anchorY": 0.881, "facing": "left" },
+    "honda_dream": { "frames": ["assets/sprites/anim/honda_dream_0.png", "assets/sprites/anim/honda_dream_1.png", "assets/sprites/anim/honda_dream_2.png", "assets/sprites/anim/honda_dream_3.png"], "fps": 14, "w": 335, "h": 324, "anchorX": 0.442, "anchorY": 0.911, "facing": "left" },
+    "youngster_samurai": { "frames": ["assets/sprites/anim/youngster_samurai_0.png", "assets/sprites/anim/youngster_samurai_1.png", "assets/sprites/anim/youngster_samurai_2.png", "assets/sprites/anim/youngster_samurai_3.png"], "fps": 14, "w": 315, "h": 406, "anchorX": 0.451, "anchorY": 0.915, "facing": "left" }
+  },
+  "split": {
+    "romork": {
+      "hitchX": 0.418,
+      "moto": { "src": "assets/sprites/anim/romork_moto.png", "w": 380, "h": 332, "anchorX": 0.49, "anchorY": 0.88, "facing": "left" },
+      "trailer": { "src": "assets/sprites/anim/romork_trailer.png", "w": 380, "h": 332, "anchorX": 0.49, "anchorY": 0.88, "facing": "left" }
+    }
+  }
+}

@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "vehicles": {
+    "tuktuk": {
+      "w": 361,
+      "h": 380,
+      "wheels": [
+        { "cx": 0.141, "cy": 0.916, "rx": 0.044, "ry": 0.054, "angleDeg": 6, "style": "rim", "hubColor": "#A5A199", "rimColor": "#423F3A", "spokes": 5 },
+        { "cx": 0.859, "cy": 0.772, "rx": 0.042, "ry": 0.054, "angleDeg": 12, "style": "rim", "hubColor": "#9C9A93", "rimColor": "#3B3834", "spokes": 5 }
+      ],
+      "exhaust": [
+        { "x": 0.723, "y": 0.787, "strength": 0.8 }
+      ],
+      "headlights": [
+        { "x": 0.072, "y": 0.624, "r": 0.036 },
+        { "x": 0.241, "y": 0.695, "r": 0.038 },
+        { "x": 0.066, "y": 0.771, "r": 0.024 }
+      ],
+      "taillights": [
+        { "x": 0.955, "y": 0.655, "r": 0.024 }
+      ],
+      "windshield": { "x1": 0.066, "y1": 0.358, "x2": 0.330, "y2": 0.563 },
+      "suspension": { "ampY": 1.6, "freq": 7.2, "pitchDeg": 1.0 },
+      "anchorX": 0.46,
+      "anchorY": 0.9
+    },
+    "romork": {
+      "w": 380,
+      "h": 332,
+      "wheels": [
+        { "cx": 0.071, "cy": 0.892, "rx": 0.047, "ry": 0.078, "angleDeg": 12, "style": "spoke", "hubColor": "#D4D5CD", "rimColor": "#40403C", "spokes": 8 },
+        { "cx": 0.362, "cy": 0.771, "rx": 0.042, "ry": 0.068, "angleDeg": 12, "style": "spoke", "hubColor": "#CFCBC2", "rimColor": "#40403C", "spokes": 8 },
+        { "cx": 0.813, "cy": 0.678, "rx": 0.046, "ry": 0.072, "angleDeg": 12, "style": "spoke", "hubColor": "#9C9892", "rimColor": "#3C3935", "spokes": 8 }
+      ],
+      "exhaust": [
+        { "x": 0.416, "y": 0.759, "strength": 0.9 }
+      ],
+      "headlights": [
+        { "x": 0.112, "y": 0.635, "r": 0.028 },
+        { "x": 0.095, "y": 0.708, "r": 0.030 }
+      ],
+      "taillights": [
+        { "x": 0.974, "y": 0.566, "r": 0.022 }
+      ],
+      "suspension": { "ampY": 1.5, "freq": 5.8, "pitchDeg": 0.9 },
+      "hitchX": 0.418,
+      "anchorX": 0.49,
+      "anchorY": 0.88
+    },
+    "camry": {
+      "w": 380,
+      "h": 220,
+      "wheels": [
+        { "cx": 0.429, "cy": 0.855, "rx": 0.040, "ry": 0.084, "angleDeg": 10, "style": "rim", "hubColor": "#B4B2AA", "rimColor": "#464440", "spokes": 5 },
+        { "cx": 0.842, "cy": 0.580, "rx": 0.038, "ry": 0.078, "angleDeg": 10, "style": "rim", "hubColor": "#B4B2AA", "rimColor": "#464440", "spokes": 5 }
+      ],
+      "exhaust": [
+        { "x": 0.968, "y": 0.518, "strength": 0.75 }
+      ],
+      "headlights": [
+        { "x": 0.052, "y": 0.632, "r": 0.032 },
+        { "x": 0.245, "y": 0.736, "r": 0.036 }
+      ],
+      "taillights": [
+        { "x": 0.965, "y": 0.295, "r": 0.028 }
+      ],
+      "windshield": { "x1": 0.234, "y1": 0.180, "x2": 0.521, "y2": 0.505 },
+      "suspension": { "ampY": 1.1, "freq": 4.8, "pitchDeg": 0.7 },
+      "anchorX": 0.48,
+      "anchorY": 0.87
+    },
+    "truck": {
+      "w": 380,
+      "h": 302,
+      "wheels": [
+        { "cx": 0.425, "cy": 0.885, "rx": 0.036, "ry": 0.068, "angleDeg": 12, "style": "lug", "hubColor": "#969693", "rimColor": "#3C3C39", "spokes": 6 },
+        { "cx": 0.803, "cy": 0.718, "rx": 0.036, "ry": 0.064, "angleDeg": 12, "style": "lug", "hubColor": "#90908C", "rimColor": "#3C3C39", "spokes": 6 }
+      ],
+      "exhaust": [
+        { "x": 0.900, "y": 0.629, "strength": 1.25 }
+      ],
+      "headlights": [
+        { "x": 0.064, "y": 0.732, "r": 0.030 },
+        { "x": 0.242, "y": 0.808, "r": 0.032 }
+      ],
+      "taillights": [
+        { "x": 0.953, "y": 0.570, "r": 0.024 }
+      ],
+      "windshield": { "x1": 0.047, "y1": 0.404, "x2": 0.316, "y2": 0.649 },
+      "suspension": { "ampY": 2.1, "freq": 4.2, "pitchDeg": 0.8 },
+      "anchorX": 0.48,
+      "anchorY": 0.89
+    },
+    "honda_dream": {
+      "w": 323,
+      "h": 312,
+      "wheels": [
+        { "cx": 0.149, "cy": 0.814, "rx": 0.088, "ry": 0.122, "angleDeg": 14, "style": "spoke", "hubColor": "#DCDAD2", "rimColor": "#43433F", "spokes": 10 },
+        { "cx": 0.785, "cy": 0.583, "rx": 0.080, "ry": 0.105, "angleDeg": 16, "style": "spoke", "hubColor": "#CBCBC7", "rimColor": "#40403C", "spokes": 10 }
+      ],
+      "exhaust": [
+        { "x": 0.892, "y": 0.615, "strength": 0.85 }
+      ],
+      "headlights": [
+        { "x": 0.271, "y": 0.258, "r": 0.044 }
+      ],
+      "taillights": [
+        { "x": 0.950, "y": 0.279, "r": 0.032 }
+      ],
+      "suspension": { "ampY": 1.7, "freq": 8.4, "pitchDeg": 1.6 },
+      "anchorX": 0.44,
+      "anchorY": 0.92
+    },
+    "youngster_samurai": {
+      "w": 279,
+      "h": 380,
+      "wheels": [
+        { "cx": 0.152, "cy": 0.861, "rx": 0.094, "ry": 0.098, "angleDeg": 14, "style": "spoke", "hubColor": "#DCDAD2", "rimColor": "#42423E", "spokes": 10 },
+        { "cx": 0.808, "cy": 0.674, "rx": 0.082, "ry": 0.092, "angleDeg": 16, "style": "spoke", "hubColor": "#CAC9C4", "rimColor": "#3F3F3B", "spokes": 10 }
+      ],
+      "exhaust": [
+        { "x": 0.914, "y": 0.647, "strength": 1.0 }
+      ],
+      "headlights": [
+        { "x": 0.268, "y": 0.482, "r": 0.044 }
+      ],
+      "taillights": [
+        { "x": 0.952, "y": 0.492, "r": 0.030 }
+      ],
+      "suspension": { "ampY": 2.0, "freq": 9.0, "pitchDeg": 2.2 },
+      "sword": { "pivotX": 0.272, "pivotY": 0.262, "tipX": 0.491, "tipY": 0.011 },
+      "anchorX": 0.43,
+      "anchorY": 0.92
+    }
+  }
+}
