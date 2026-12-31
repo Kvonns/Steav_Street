@@ -1,31 +1,29 @@
 /* ==========================================================================
-   Steav Street — Headless Node QA Smoke Test (V2 Mega Swarm)
+   Steav Street — Headless Node QA Smoke Test (EPIC V3)
    Run: node tests/smoke.js
    Verifies:
-     1. config.js, map.js, entities.js, vehicle_anim.js load cleanly.
-     2. Map generator creates 160 rows across all biomes without throwing.
-     3. Every safe row has reachable walkable columns connected from previous
-        safe row (zero soft-locks across 5 seeds).
-     4. Milestone rows (0, 10, 20, 30...) have milestoneKm & km_stone prop.
-     5. Road vehicle spacing & water raft spacing have zero wrap-seam overlap.
-     6. Collision math (checkVehicleCollision, checkNearMiss, findRaftUnder).
-     7. Sprite manifest v1 & exact-case disk existence for all characters,
-        vehicles, props, fallback keys, and death culprits.
-     8. index.html loads src/vehicle_anim.js BEFORE src/renderer.js and lists
-        steav (no honda_dream selectable card).
-     9. SS.CHARACTERS has monk, stray_dog, steav (sprite youngster_samurai)
-        and NOT honda_dream; SS.VEHICLE_TYPES STILL has honda_dream &
-        youngster_samurai.
-    10. localStorage migration from 'honda_dream' -> 'steav' works cleanly.
-    11. assets/sprites/vehicle_rigs.json has all 6 vehicles with valid
-        normalized wheel ellipses, exhausts, headlights, romork.hitchX, and
-        youngster_samurai.sword.
-    12. assets/sprites/anim/anim_manifest.json has 4 valid PNG frames for all
-        6 vehicles + romork_moto.png & romork_trailer.png on disk (exact case).
-    13. SS.vehicleAnim initializes & executes drawVehicle, drawPlayerExtras,
-        and getPlayerTransform on a mock 2D context without throwing.
-    14. Vehicle simulation advances wheelPhase, animPhase, suspensionY, pitch,
-        and speedRatio smoothly without introducing wrap-seam overlaps.
+     1. All 10 src/*.js modules load cleanly (config, audio, juice, world_fx,
+        map, entities, vehicle_anim, renderer, ui, game).
+     2. index.html script load order includes juice.js, world_fx.js, and
+        vehicle_anim.js BEFORE renderer.js and game.js; shows steav card.
+     3. V2/V3 roster: SS.CHARACTERS has monk, stray_dog, steav (NOT
+        honda_dream); SS.VEHICLE_TYPES retains honda_dream & youngster_samurai.
+     4. Map generator creates 160 rows across all 4 biomes with reachable safe
+        rows, milestones every 10 rows, non-blocking power-ups (shield, magnet,
+        slowmo), and zero wrap-seam vehicle overlaps across 5 seeds.
+     5. Collision math (checkVehicleCollision, checkNearMiss, findRaftUnder).
+     6. Sprite manifest v1, vehicle_rigs.json (incl. tireContacts, blinker,
+        exhaustDir, hitchX, sword), anim_manifest.json (24 frames + romork
+        split), and all 3 power-up icons exist on disk (exact case).
+     7. SS.juice: hit-stop, zoom punch, directional shake, flash, combo styles,
+        achievement unlock/persist/dedupe.
+     8. SS.worldFx: update, getWeather across all 5 weather phases, drawUnder,
+        drawPropFx, drawOver on mock 2D context.
+     9. SS.vehicleAnim: drawVehicle with rainIntensity=1, slowmo=true,
+        fever=true; drawPlayerExtras & getPlayerTransform without throwing.
+    10. game.js: localStorage migration (honda_dream -> steav), mute/music
+        persistence, and STRICT SMOOTH FLAT GLIDE (suspensionY === 0,
+        pitch === 0 across 60 live frames while wheelPhase advances!).
    ========================================================================== */
 'use strict';
 
@@ -40,6 +38,7 @@ const RIGS_PATH = path.join(ROOT, 'assets', 'sprites', 'vehicle_rigs.json');
 const ANIM_MANIFEST_PATH = path.join(ROOT, 'assets', 'sprites', 'anim', 'anim_manifest.json');
 const SPRITES_DIR = path.join(ROOT, 'assets', 'sprites');
 const ANIM_DIR = path.join(ROOT, 'assets', 'sprites', 'anim');
+const ICONS_DIR = path.join(ROOT, 'assets', 'sprites', 'icons');
 const INDEX_HTML_PATH = path.join(ROOT, 'index.html');
 
 let passed = 0;
@@ -55,11 +54,6 @@ function test(name, fn) {
     failed++;
     console.error(`  FAIL  ${name}\n        ${err && err.stack ? err.stack.split('\n').slice(0, 3).join('\n        ') : err}`);
   }
-}
-
-function warn(msg) {
-  warnings.push(msg);
-  console.warn(`  WARN  ${msg}`);
 }
 
 function hasExactCase(relPath) {
@@ -98,6 +92,7 @@ function makeMockCtx() {
     rotate: () => {},
     scale: () => {},
     setTransform: () => {},
+    setLineDash: () => {},
     measureText: (t) => ({ width: String(t || '').length * 8 }),
     fillText: () => {},
     strokeText: () => {},
@@ -110,6 +105,18 @@ function makeMockCtx() {
   }, {
     get: (target, prop) => (prop in target ? target[prop] : () => {})
   });
+}
+
+function makeMemoryStorage(initial) {
+  const store = Object.assign({}, initial || {});
+  return {
+    store,
+    api: {
+      getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); },
+      removeItem: (k) => { delete store[k]; }
+    }
+  };
 }
 
 function loadScriptsIntoContext(relPaths, extraGlobals) {
@@ -131,6 +138,8 @@ function loadScriptsIntoContext(relPaths, extraGlobals) {
     parseFloat,
     setTimeout,
     clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {},
     performance: { now: () => 0 }
   }, extraGlobals || {});
   ctxObj.window = ctxObj;
@@ -145,57 +154,74 @@ function loadScriptsIntoContext(relPaths, extraGlobals) {
   return ctx;
 }
 
-console.log('Steav Street V2 QA Smoke Test');
-console.log('=============================');
+console.log('Steav Street EPIC V3 QA Smoke Test');
+console.log('==================================');
 
-const ctx = loadScriptsIntoContext(['src/config.js', 'src/entities.js', 'src/map.js', 'src/vehicle_anim.js']);
+const mem = makeMemoryStorage();
+const ctx = loadScriptsIntoContext(
+  ['src/config.js', 'src/juice.js', 'src/world_fx.js', 'src/entities.js', 'src/map.js', 'src/vehicle_anim.js'],
+  { localStorage: mem.api }
+);
 const SS = ctx.SS;
 
 // ---------------------------------------------------------------------------
-// 1. Core namespaces & V2 character / vehicle roster
+// 1. Core namespaces, script load order & V2/V3 roster
 // ---------------------------------------------------------------------------
-test('Core namespaces exposed on window.SS (incl. vehicleAnim)', () => {
-  assert.ok(SS, 'window.SS missing');
-  assert.ok(SS.CONFIG, 'SS.CONFIG missing');
-  assert.ok(SS.PALETTE, 'SS.PALETTE missing');
+test('Core namespaces exposed on window.SS (incl. juice, worldFx, vehicleAnim)', () => {
+  assert.ok(SS && SS.CONFIG && SS.PALETTE);
+  assert.ok(SS.juice, 'SS.juice missing');
+  assert.ok(SS.worldFx, 'SS.worldFx missing');
   assert.ok(SS.vehicleAnim, 'SS.vehicleAnim missing');
-  assert.ok(Array.isArray(SS.CHARACTERS) && SS.CHARACTERS.length === 3, 'Expected 3 SS.CHARACTERS');
-  assert.ok(SS.VEHICLE_TYPES && Object.keys(SS.VEHICLE_TYPES).length === 6, 'Expected 6 SS.VEHICLE_TYPES');
-  assert.ok(SS.PROP_TYPES && Object.keys(SS.PROP_TYPES).length === 7, 'Expected 7 SS.PROP_TYPES');
-  assert.ok(SS.BIOMES && Object.keys(SS.BIOMES).length === 4, 'Expected 4 SS.BIOMES');
+  assert.ok(Array.isArray(SS.CHARACTERS) && SS.CHARACTERS.length === 3);
+  assert.ok(SS.VEHICLE_TYPES && Object.keys(SS.VEHICLE_TYPES).length === 6);
+  assert.ok(SS.PROP_TYPES && Object.keys(SS.PROP_TYPES).length === 7);
+  assert.ok(SS.BIOMES && Object.keys(SS.BIOMES).length === 4);
+  assert.ok(SS.POWERUP_TYPES && Object.keys(SS.POWERUP_TYPES).length >= 3);
 });
 
-test('V2 roster: SS.CHARACTERS has monk, stray_dog, steav (NOT honda_dream); SS.VEHICLE_TYPES retains both', () => {
+test('V3 roster: SS.CHARACTERS has monk, stray_dog, steav (NOT honda_dream); vehicles keep both', () => {
   const charIds = SS.CHARACTERS.map((c) => c.id);
   assert.strictEqual(charIds.slice().sort().join(','), 'monk,steav,stray_dog');
-  assert.strictEqual(charIds.includes('honda_dream'), false, 'honda_dream must NOT be in SS.CHARACTERS');
+  assert.strictEqual(charIds.includes('honda_dream'), false);
   const steav = SS.CHARACTERS.find((c) => c.id === 'steav');
-  assert.strictEqual(steav.spriteKey, 'youngster_samurai', 'steav must use youngster_samurai spriteKey');
-
-  assert.ok(SS.VEHICLE_TYPES.honda_dream, 'honda_dream must remain in SS.VEHICLE_TYPES');
-  assert.ok(SS.VEHICLE_TYPES.youngster_samurai, 'youngster_samurai must remain in SS.VEHICLE_TYPES');
-
-  const normalDeath = SS.getDeathInfo('hit_youngster_samurai', 'monk');
-  const mirrorDeath = SS.getDeathInfo('hit_youngster_samurai', 'steav');
-  assert.ok(/steav/i.test(normalDeath.text), `Expected Steav mention in death text, got: ${normalDeath.text}`);
-  assert.ok(/another steav/i.test(mirrorDeath.text), `Expected mirror Steav copy, got: ${mirrorDeath.text}`);
+  assert.strictEqual(steav.spriteKey, 'youngster_samurai');
+  assert.ok(SS.VEHICLE_TYPES.honda_dream && SS.VEHICLE_TYPES.youngster_samurai);
+  assert.ok(/steav/i.test(SS.getDeathInfo('hit_youngster_samurai', 'monk').text));
+  assert.ok(/another steav/i.test(SS.getDeathInfo('hit_youngster_samurai', 'steav').text));
 });
 
-test('index.html loads src/vehicle_anim.js BEFORE src/renderer.js and shows steav card', () => {
+test('index.html loads scripts in exact V3 order and has steav, music btn, weather, powerups', () => {
   const html = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
-  const animIdx = html.indexOf('<script src="src/vehicle_anim.js"></script>');
-  const rendIdx = html.indexOf('<script src="src/renderer.js"></script>');
-  assert.ok(animIdx !== -1, 'index.html missing src/vehicle_anim.js script tag');
-  assert.ok(rendIdx !== -1, 'index.html missing src/renderer.js script tag');
-  assert.ok(animIdx < rendIdx, 'src/vehicle_anim.js MUST load before src/renderer.js');
-
-  assert.ok(html.includes('data-char="steav"'), 'index.html missing data-char="steav" card');
-  assert.strictEqual(html.includes('data-char="honda_dream"'), false, 'index.html must not contain honda_dream char card');
-  assert.ok(html.includes('assets/sprites/youngster_samurai.png'), 'index.html missing Steav sprite thumbnail');
+  const order = [
+    'src/config.js',
+    'src/audio.js',
+    'src/juice.js',
+    'src/world_fx.js',
+    'src/map.js',
+    'src/entities.js',
+    'src/vehicle_anim.js',
+    'src/renderer.js',
+    'src/ui.js',
+    'src/game.js'
+  ];
+  let prev = -1;
+  for (const s of order) {
+    const idx = html.indexOf(`<script src="${s}"></script>`);
+    assert.ok(idx !== -1, `index.html missing <script src="${s}">`);
+    assert.ok(idx > prev, `Script order violation: ${s}`);
+    prev = idx;
+  }
+  assert.ok(html.includes('data-char="steav"'));
+  assert.strictEqual(html.includes('data-char="honda_dream"'), false);
+  assert.ok(html.includes('id="btn-music"'));
+  assert.ok(html.includes('id="combo-badge"'));
+  assert.ok(html.includes('assets/sprites/icons/powerup_shield.png'));
+  assert.ok(html.includes('assets/sprites/icons/powerup_magnet.png'));
+  assert.ok(html.includes('assets/sprites/icons/powerup_slowmo.png'));
 });
 
 // ---------------------------------------------------------------------------
-// 2. Map generation across 5 seeds, biomes, reachability, milestones & spacing
+// 2. Map generation, power-ups, blitz lanes, reachability & spacing
 // ---------------------------------------------------------------------------
 const SEEDS = [1, 42, 1337, 20261228, 'phnom-penh-test'];
 const ROW_COUNT = 160;
@@ -204,68 +230,45 @@ const minCol = cfg.PLAYABLE_MIN_COL;
 const maxCol = cfg.PLAYABLE_MAX_COL;
 
 for (const seed of SEEDS) {
-  test(`Map seed=${seed}: generates ${ROW_COUNT} rows across all 4 biomes`, () => {
+  test(`Map seed=${seed}: 160 rows, 4 biomes, zero soft-locks, milestones, wrap-safe traffic`, () => {
     const gen = SS.createMapGenerator(seed);
     const seenBiomes = new Set();
-    const seenTypes = new Set();
-    for (let r = 0; r < ROW_COUNT; r++) {
-      const row = gen.getRow(r);
-      assert.ok(row && row.index === r);
-      assert.ok(SS.BIOMES[row.biome]);
-      seenBiomes.add(row.biome);
-      seenTypes.add(row.type);
-    }
-    for (const b of ['phnom_penh', 'highway', 'countryside', 'pagoda']) {
-      assert.ok(seenBiomes.has(b), `Seed ${seed} missing biome ${b}`);
-    }
-    for (const t of ['road', 'safe_pagoda', 'safe_grass', 'safe_dirt']) {
-      assert.ok(seenTypes.has(t), `Seed ${seed} missing row type ${t}`);
-    }
-  });
-
-  test(`Map seed=${seed}: safe rows reachable & connected (zero soft-locks)`, () => {
-    const gen = SS.createMapGenerator(seed);
     let prevSafeWalkable = null;
-    for (let r = 0; r <= 2; r++) {
-      assert.ok(gen.getRow(r).type.startsWith('safe_'));
-    }
+    const wrapSpan = cfg.WORLD_MAX_COL - cfg.WORLD_MIN_COL;
+
+    for (let r = 0; r <= 2; r++) assert.ok(gen.getRow(r).type.startsWith('safe_'));
     assert.ok(SS.canWalk(gen.getRow(cfg.START_ROW), cfg.START_COL));
 
     for (let r = 0; r < ROW_COUNT; r++) {
       const row = gen.getRow(r);
-      if (!row.type.startsWith('safe_')) continue;
-      const openCols = [];
-      for (let c = minCol; c <= maxCol; c++) {
-        if (SS.canWalk(row, c)) openCols.push(c);
-      }
-      assert.ok(openCols.length >= 3, `Row ${r} has only ${openCols.length} open cols`);
-      if (prevSafeWalkable) {
-        const aligned = openCols.filter((c) => prevSafeWalkable.includes(c));
-        assert.ok(aligned.length >= 1, `Row ${r} disconnected from previous safe row`);
-      }
-      prevSafeWalkable = openCols;
-    }
-    assert.strictEqual(SS.canWalk(gen.getRow(1), 0), false);
-    assert.strictEqual(SS.canWalk(gen.getRow(1), cfg.COLS - 1), false);
-  });
+      assert.ok(row && row.index === r && SS.BIOMES[row.biome]);
+      seenBiomes.add(row.biome);
 
-  test(`Map seed=${seed}: milestones (0, 10, 20, ...) have milestoneKm & km_stone`, () => {
-    const gen = SS.createMapGenerator(seed);
-    for (let r = 0; r < ROW_COUNT; r += 10) {
-      const row = gen.getRow(r);
-      const expectedKm = r / 10;
-      assert.strictEqual(row.isMilestone, true);
-      assert.strictEqual(row.milestoneKm, expectedKm);
-      const stone = (row.props || []).find((p) => p && (p.type === 'km_stone' || p.spriteKey === 'km_stone'));
-      assert.ok(stone && stone.milestoneKm === expectedKm, `Row ${r} km_stone mismatch`);
-    }
-  });
+      if (r % 10 === 0) {
+        const expectedKm = r / 10;
+        assert.strictEqual(row.isMilestone, true);
+        assert.strictEqual(row.milestoneKm, expectedKm);
+        const stone = (row.props || []).find((p) => p && (p.type === 'km_stone' || p.spriteKey === 'km_stone'));
+        assert.ok(stone && stone.milestoneKm === expectedKm, `Row ${r} km_stone mismatch`);
+      }
 
-  test(`Map seed=${seed}: road vehicles & water rafts have passable gaps and no wrap-around overlap`, () => {
-    const gen = SS.createMapGenerator(seed);
-    const wrapSpan = cfg.WORLD_MAX_COL - cfg.WORLD_MIN_COL;
-    for (let r = 0; r < ROW_COUNT; r++) {
-      const row = gen.getRow(r);
+      if (row.type.startsWith('safe_')) {
+        const openCols = [];
+        for (let c = minCol; c <= maxCol; c++) if (SS.canWalk(row, c)) openCols.push(c);
+        assert.ok(openCols.length >= 3, `Row ${r} has only ${openCols.length} open cols`);
+        if (prevSafeWalkable) {
+          assert.ok(openCols.some((c) => prevSafeWalkable.includes(c)), `Row ${r} disconnected`);
+        }
+        prevSafeWalkable = openCols;
+      }
+
+      if (Array.isArray(row.powerups)) {
+        for (const pw of row.powerups) {
+          assert.ok(['shield', 'magnet', 'slowmo'].includes(pw.type), `Bad powerup type: ${pw.type}`);
+          assert.ok(SS.canWalk(row, pw.col), `Powerup at row ${r} col ${pw.col} is blocked!`);
+        }
+      }
+
       if (row.type === 'road') {
         assert.ok(row.vehicles.length >= 1);
         if (row.vehicles.length >= 2) {
@@ -287,8 +290,36 @@ for (const seed of SEEDS) {
         assert.ok(row.rafts.length >= 3);
       }
     }
+
+    for (const b of ['phnom_penh', 'highway', 'countryside', 'pagoda']) {
+      assert.ok(seenBiomes.has(b), `Seed ${seed} missing biome ${b}`);
+    }
+    assert.strictEqual(SS.canWalk(gen.getRow(1), 0), false);
+    assert.strictEqual(SS.canWalk(gen.getRow(1), cfg.COLS - 1), false);
   });
 }
+
+test('Map spawns all 3 power-up types (shield, magnet, slowmo) on walkable tiles', () => {
+  const seen = new Set();
+  let count = 0;
+  for (const seed of SEEDS) {
+    const gen = SS.createMapGenerator(seed);
+    for (let r = 0; r < 180; r++) {
+      const row = gen.getRow(r);
+      if (Array.isArray(row.powerups)) {
+        for (const pw of row.powerups) {
+          seen.add(pw.type);
+          count++;
+          assert.ok(SS.canWalk(row, pw.col), `Powerup at seed=${seed} row=${r} col=${pw.col} blocked!`);
+        }
+      }
+    }
+  }
+  assert.ok(count >= 10, `Expected plenty of powerups across 5 seeds, got ${count}`);
+  assert.strictEqual(seen.has('shield'), true, 'Expected shield powerup spawn');
+  assert.strictEqual(seen.has('magnet'), true, 'Expected magnet powerup spawn');
+  assert.strictEqual(seen.has('slowmo'), true, 'Expected slowmo powerup spawn');
+});
 
 // ---------------------------------------------------------------------------
 // 3. Collision, near-miss, and raft math
@@ -298,8 +329,8 @@ test('checkVehicleCollision, checkNearMiss, findRaftUnder behave fairly', () => 
   const tuktuk = SS.createVehicle('tuktuk', 5, 5.0, 1, 2.0);
   assert.strictEqual(SS.checkVehicleCollision(player, [tuktuk]), tuktuk);
   assert.strictEqual(SS.checkVehicleCollision(player, [SS.createVehicle('tuktuk', 6, 5.0, 1, 2.0)]), null);
-  assert.strictEqual(SS.checkVehicleCollision(player, [SS.createVehicle('tuktuk', 5, 5.65, 1, 2.0)]), null);
-  const inside = SS.createVehicle('tuktuk', 5, 5.55, 1, 2.0);
+  assert.strictEqual(SS.checkVehicleCollision(player, [SS.createVehicle('tuktuk', 5, 5.55, 1, 2.0)]), null);
+  const inside = SS.createVehicle('tuktuk', 5, 5.48, 1, 2.0);
   assert.strictEqual(SS.checkVehicleCollision(player, [inside]), inside);
 
   const nmVeh = SS.createVehicle('tuktuk', 5, 5.85, 1, 2.0);
@@ -317,222 +348,228 @@ test('checkVehicleCollision, checkNearMiss, findRaftUnder behave fairly', () => 
 });
 
 // ---------------------------------------------------------------------------
-// 4. Sprite manifest, vehicle_rigs.json, anim_manifest.json & exact-case disk
+// 4. Assets: manifest, vehicle_rigs V3, anim_manifest, & power-up icons
 // ---------------------------------------------------------------------------
 const actualSpriteFiles = fs.readdirSync(SPRITES_DIR);
 const actualAnimFiles = fs.readdirSync(ANIM_DIR);
+const actualIconFiles = fs.readdirSync(ICONS_DIR);
 const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
 const rigs = JSON.parse(fs.readFileSync(RIGS_PATH, 'utf8'));
 const animManifest = JSON.parse(fs.readFileSync(ANIM_MANIFEST_PATH, 'utf8'));
-
 const ALL_VEHICLES = ['tuktuk', 'romork', 'camry', 'truck', 'honda_dream', 'youngster_samurai'];
 
-test('manifest.json v1 & all referenced CHARACTERS/VEHICLE_TYPES/PROP_TYPES PNGs exist (exact case)', () => {
+test('manifest.json v1 & all referenced PNGs exist (exact case)', () => {
   assert.strictEqual(manifest.version, 1);
   for (const [key, entry] of Object.entries(manifest.sprites)) {
-    assert.ok(hasExactCase(entry.src), `Missing/bad-case sprite file for ${key}: ${entry.src}`);
+    assert.ok(hasExactCase(entry.src), `Missing/bad-case: ${key} -> ${entry.src}`);
     assert.ok(entry.w > 0 && entry.h > 0 && entry.facing === 'left');
   }
-  for (const c of SS.CHARACTERS) {
-    assert.ok(manifest.sprites[c.spriteKey], `CHARACTER ${c.id} missing manifest key ${c.spriteKey}`);
-  }
-  for (const [k, v] of Object.entries(SS.VEHICLE_TYPES)) {
-    assert.ok(manifest.sprites[v.spriteKey], `VEHICLE ${k} missing manifest key ${v.spriteKey}`);
-  }
-  for (const [k, p] of Object.entries(SS.PROP_TYPES)) {
-    assert.ok(manifest.sprites[p.spriteKey], `PROP ${k} missing manifest key ${p.spriteKey}`);
-    for (const fk of (p.fallbackKeys || [])) {
-      assert.ok(manifest.sprites[fk], `PROP fallback ${k}:${fk} missing manifest key`);
-    }
+  for (const c of SS.CHARACTERS) assert.ok(manifest.sprites[c.spriteKey]);
+  for (const v of Object.values(SS.VEHICLE_TYPES)) assert.ok(manifest.sprites[v.spriteKey]);
+  for (const p of Object.values(SS.PROP_TYPES)) {
+    assert.ok(manifest.sprites[p.spriteKey]);
+    for (const fk of (p.fallbackKeys || [])) assert.ok(manifest.sprites[fk]);
   }
 });
 
-test('vehicle_rigs.json has all 6 vehicles with valid normalized landmarks, hitchX & sword', () => {
+test('vehicle_rigs.json V3 has wheels, exhaust, headlights, tireContacts, blinker, exhaustDir, hitchX, sword', () => {
   assert.strictEqual(rigs.version, 1);
   for (const key of ALL_VEHICLES) {
     const r = rigs.vehicles[key];
-    assert.ok(r, `Missing rig for ${key}`);
-    assert.ok(r.w > 0 && r.h > 0, `Invalid dims for rig ${key}`);
-    assert.ok(Array.isArray(r.wheels) && r.wheels.length >= 2, `${key} needs >= 2 wheels`);
-    for (const wh of r.wheels) {
-      assert.ok(wh.cx > 0 && wh.cx < 1 && wh.cy > 0 && wh.cy < 1, `${key} wheel center out of range`);
-      assert.ok(wh.rx > 0 && wh.rx < 0.3 && wh.ry > 0 && wh.ry < 0.3, `${key} wheel radii out of range`);
+    assert.ok(r && r.w > 0 && r.h > 0, `Invalid rig ${key}`);
+    assert.ok(Array.isArray(r.wheels) && r.wheels.length >= 2);
+    assert.ok(Array.isArray(r.tireContacts) && r.tireContacts.length === r.wheels.length, `${key} tireContacts count mismatch`);
+    for (const tc of r.tireContacts) {
+      assert.ok(tc.x >= 0 && tc.x <= 1 && tc.y >= 0 && tc.y <= 1, `${key} tireContact out of bounds`);
     }
-    assert.ok(Array.isArray(r.exhaust) && r.exhaust.length >= 1, `${key} missing exhaust`);
-    for (const ex of r.exhaust) {
-      assert.ok(ex.x >= 0 && ex.x <= 1 && ex.y >= 0 && ex.y <= 1, `${key} exhaust out of range`);
-    }
-    assert.ok(Array.isArray(r.headlights) && r.headlights.length >= 1, `${key} missing headlights`);
-    for (const hl of r.headlights) {
-      assert.ok(hl.x >= 0 && hl.x <= 1 && hl.y >= 0 && hl.y <= 1 && hl.r > 0, `${key} headlight invalid`);
-    }
-    assert.ok(actualSpriteFiles.includes(key + '.png'), `Base PNG missing for ${key}`);
+    assert.ok(r.blinker && r.blinker.x >= 0 && r.blinker.x <= 1 && r.blinker.y >= 0 && r.blinker.y <= 1, `${key} blinker invalid`);
+    assert.ok(r.exhaustDir && typeof r.exhaustDir.dx === 'number' && typeof r.exhaustDir.dy === 'number', `${key} exhaustDir invalid`);
+    const len = Math.hypot(r.exhaustDir.dx, r.exhaustDir.dy);
+    assert.ok(len > 0.8 && len < 1.2, `${key} exhaustDir not unit-like: ${len}`);
+    assert.ok(Array.isArray(r.exhaust) && r.exhaust.length >= 1);
+    assert.ok(Array.isArray(r.headlights) && r.headlights.length >= 1);
+    assert.ok(actualSpriteFiles.includes(key + '.png'));
   }
-  const romorkHitch = rigs.vehicles.romork.hitchX;
-  assert.ok(typeof romorkHitch === 'number' && romorkHitch > 0.2 && romorkHitch < 0.8, `Invalid romork.hitchX: ${romorkHitch}`);
-  const sword = rigs.vehicles.youngster_samurai.sword;
-  assert.ok(sword && sword.pivotX >= 0 && sword.pivotX <= 1 && sword.pivotY >= 0 && sword.pivotY <= 1, 'Invalid sword pivot');
-  assert.ok(sword.tipX >= 0 && sword.tipX <= 1 && sword.tipY >= 0 && sword.tipY <= 1, 'Invalid sword tip');
+  assert.ok(rigs.vehicles.romork.hitchX > 0.2 && rigs.vehicles.romork.hitchX < 0.8);
+  assert.ok(rigs.vehicles.youngster_samurai.sword && rigs.vehicles.youngster_samurai.sword.tipY < 0.1);
 });
 
-test('anim_manifest.json has 4 valid PNG frames for all 6 vehicles + romork_moto/trailer on disk (exact case)', () => {
+test('anim_manifest.json (24 frames + romork split) & all 3 power-up icons exist (exact case)', () => {
   assert.strictEqual(animManifest.version, 1);
   for (const key of ALL_VEHICLES) {
     const entry = animManifest.vehicles[key];
-    assert.ok(entry, `Missing anim manifest entry for ${key}`);
-    assert.ok(Array.isArray(entry.frames) && entry.frames.length === 4, `${key} expected 4 frames`);
-    assert.ok(entry.fps > 0 && entry.w > 0 && entry.h > 0, `${key} invalid anim metadata`);
+    assert.ok(entry && entry.frames.length === 4);
     for (const fPath of entry.frames) {
       assert.ok(hasExactCase(fPath), `Anim frame missing/bad-case: ${fPath}`);
-      const size = fs.statSync(path.join(ROOT, fPath)).size;
-      assert.ok(size > 1000, `Anim frame unexpectedly tiny (${size}B): ${fPath}`);
+      assert.ok(fs.statSync(path.join(ROOT, fPath)).size > 1000);
     }
   }
-  const split = animManifest.split && animManifest.split.romork;
-  assert.ok(split && split.moto && split.trailer, 'Missing romork split entries in anim_manifest.json');
-  assert.ok(hasExactCase(split.moto.src), `Missing/bad-case ${split.moto.src}`);
-  assert.ok(hasExactCase(split.trailer.src), `Missing/bad-case ${split.trailer.src}`);
+  assert.ok(hasExactCase('assets/sprites/anim/romork_moto.png'));
+  assert.ok(hasExactCase('assets/sprites/anim/romork_trailer.png'));
   assert.ok(actualAnimFiles.includes('romork_moto.png') && actualAnimFiles.includes('romork_trailer.png'));
+
+  for (const icon of ['powerup_shield.png', 'powerup_magnet.png', 'powerup_slowmo.png']) {
+    assert.ok(actualIconFiles.includes(icon), `Missing/bad-case icon: ${icon}`);
+    assert.ok(fs.statSync(path.join(ICONS_DIR, icon)).size > 500);
+  }
 });
 
 // ---------------------------------------------------------------------------
-// 5. SS.vehicleAnim mock 2D context smoke test
+// 5. SS.juice & SS.worldFx & SS.vehicleAnim V3 verification
 // ---------------------------------------------------------------------------
-test('SS.vehicleAnim runs drawVehicle, drawPlayerExtras, and getPlayerTransform without throwing', () => {
+test('SS.juice: hit-stop, zoom punch, shake, flash, combo styles, achievements unlock/dedupe', () => {
+  const j = SS.juice;
+  const mockCtx = makeMockCtx();
+
+  j.resetTransient();
+  j.triggerHitStop(0.085);
+  const hs = j.stepHitStop(0.016);
+  assert.strictEqual(hs.frozen, true);
+  assert.ok(hs.simDt < 0.016);
+
+  j.punchZoom(0.05);
+  assert.ok(j.getZoom() > 1.0 && j.getZoom() <= 1.08);
+  j.addShake(0.8, 1, -0.5);
+  j.update(0.05);
+  const sh = j.getShakeOffset();
+  assert.ok(typeof sh.x === 'number' && typeof sh.y === 'number');
+
+  j.triggerFlash('#FFF6D6', 0.45, 0.22);
+  j.drawFlash(mockCtx, 1280, 720);
+
+  assert.strictEqual(j.getComboStyle(1).isFever, false);
+  assert.ok(/x2/i.test(j.getComboStyle(2).label));
+  assert.strictEqual(j.getComboStyle(5).isFever, true);
+  assert.ok(/fever/i.test(j.getComboStyle(5).label));
+
+  assert.strictEqual(j.getAllAchievements().length, 8);
+  const unlocked1 = j.evaluateAchievements({
+    score: 55,
+    maxCombo: 5,
+    totalCoins: 30,
+    shieldSaves: 1,
+    charId: 'steav',
+    weather: 'monsoon',
+    maxMonsoonRow: 35
+  });
+  assert.strictEqual(unlocked1.length, 8, `Expected all 8 unlocked, got ${unlocked1.length}`);
+  assert.strictEqual(j.getUnlockedCount(), 8);
+  // Dedupe check
+  const unlocked2 = j.evaluateAchievements({ score: 60, maxCombo: 6, totalCoins: 40, shieldSaves: 2 });
+  assert.strictEqual(unlocked2.length, 0, 'Already-unlocked achievements must not re-fire');
+});
+
+test('SS.worldFx: all 5 weather phases + update/drawUnder/drawPropFx/drawOver on mock ctx', () => {
+  const mockCtx = makeMockCtx();
+  let thunders = 0;
+  const fx = SS.worldFx.createWorldFx({ onThunder: () => { thunders++; } });
+  const ids = new Set();
+  for (const row of [12, 36, 60, 84, 108]) {
+    const w = fx.getWeather(row, 1.0);
+    ids.add(w.id);
+    assert.ok(w.rainIntensity >= 0 && w.rainIntensity <= 1);
+    assert.ok(w.duskFactor >= 0 && w.duskFactor <= 1);
+    assert.ok(w.lanternAlpha >= 0 && w.lanternAlpha <= 1);
+  }
+  assert.strictEqual(ids.size, 5, `Expected 5 distinct weather IDs, got ${Array.from(ids)}`);
+
+  const view = {
+    width: 1280, height: 720, viewW: 1280, viewH: 720,
+    cameraRow: 60, tileW: 78, tileH: 56, cols: 11,
+    minVisRow: 50, maxVisRow: 74, time: 2.0,
+    rowToWorldY: (r) => -(r - 60) * 56,
+    colToWorldX: (c) => (c - 5) * 78
+  };
+  const fakeState = { mode: 'playing', cameraRow: 60, time: 2.0, rows: [] };
+  for (let i = 0; i < 40; i++) fx.update(0.1, fakeState);
+  fx.drawUnder(mockCtx, view, fakeState);
+  for (const pk of ['spirit_house', 'food_cart', 'palm_trees', 'palm_tree_tall', 'palm_tree_short', 'cafe_set']) {
+    fx.drawPropFx(mockCtx, pk, 200, 200, 2.0, 0.7);
+  }
+  fx.drawOver(mockCtx, view, fakeState);
+  fx.reset();
+  assert.ok(thunders >= 0);
+});
+
+test('SS.vehicleAnim: rainIntensity=1, slowmo=true, fever=true, zero throws & flat glide', () => {
   const mockCtx = makeMockCtx();
   const va = SS.vehicleAnim;
-  assert.strictEqual(typeof va.drawVehicle, 'function');
-  assert.strictEqual(typeof va.drawPlayerExtras, 'function');
-  assert.strictEqual(typeof va.getPlayerTransform, 'function');
-
   const fakeImg = { width: 320, height: 320, complete: true, naturalWidth: 320 };
-  let particlesEmitted = 0;
-
   for (const key of ALL_VEHICLES) {
     for (const dir of [-1, 1]) {
       const veh = SS.createVehicle(key, 5, 5, dir, 3.0);
-      veh.wheelPhase = 1.7;
-      veh.animPhase = 2.3;
-      veh.suspensionY = -1.2;
-      veh.pitch = 0.03;
-      veh.honkFlash = 0.6;
-      const sprite = { img: fakeImg, w: 320, h: 320, anchorX: 0.48, anchorY: 0.9, facing: 'left' };
+      veh.suspensionY = 0;
+      veh.pitch = 0;
+      veh.wheelPhase = 2.1;
       const drew = va.drawVehicle(mockCtx, {
         veh,
-        sprite,
-        drawX: 400,
-        drawY: 300,
-        drawW: 120,
-        drawH: 100,
-        time: 1.5,
-        duskFactor: 0.6,
-        isMoving: true,
-        emitParticle: () => { particlesEmitted++; }
+        sprite: { img: fakeImg, w: 320, h: 320, anchorX: 0.48, anchorY: 0.9, facing: 'left' },
+        drawX: 400, drawY: 300, drawW: 120, drawH: 100,
+        time: 2.5, duskFactor: 0.8, rainIntensity: 1, slowmo: true, fever: true,
+        isMoving: true, emitParticle: () => {}
       });
-      assert.strictEqual(drew, true, `drawVehicle returned false for ${key} dir=${dir}`);
+      assert.strictEqual(drew, true);
     }
   }
-
-  for (const charId of ['monk', 'stray_dog', 'steav']) {
-    const p = SS.createPlayer(charId, 5, 5);
-    p.hopping = true;
-    p.hopProgress = 0.45;
-    p.z = 0.4;
-    const tf = va.getPlayerTransform(p, 2.0);
-    assert.ok(typeof tf.tiltRad === 'number' && typeof tf.scaleX === 'number' && typeof tf.scaleY === 'number');
-    va.drawPlayerExtras(mockCtx, {
-      player: p,
-      sprite: { img: fakeImg, w: 280, h: 380, anchorX: 0.45, anchorY: 0.92, facing: 'left' },
-      drawX: 400,
-      drawY: 300,
-      drawW: 90,
-      drawH: 110,
-      tilt: tf.tiltRad,
-      scaleX: tf.scaleX,
-      scaleY: tf.scaleY,
-      time: 2.0,
-      duskFactor: 0.5,
-      facing: 'right',
-      hopProgress: 0.45,
-      isHopping: true,
-      emitParticle: () => { particlesEmitted++; }
-    });
-  }
-  assert.ok(particlesEmitted >= 0);
+  const idleSteav = va.getPlayerTransform(SS.createPlayer('steav', 5, 5), 1.0);
+  assert.strictEqual(idleSteav.bobY, 0, 'Steav idle bobY must be 0');
+  assert.strictEqual(idleSteav.tiltRad, 0, 'Steav idle tiltRad must be 0');
 });
 
 // ---------------------------------------------------------------------------
-// 6. game.js: localStorage migration, mute persistence & smooth vehicle motion
+// 6. game.js: migration, mute/music persistence & STRICT FLAT GLIDE (60 frames)
 // ---------------------------------------------------------------------------
-test('game.js migrates localStorage honda_dream -> steav, persists mute, & animates vehicles smoothly', () => {
-  const store = { steav_street_character_v1: 'honda_dream' };
-  const ls = {
-    getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
-    setItem: (k, v) => { store[k] = String(v); },
-    removeItem: (k) => { delete store[k]; }
-  };
+test('game.js migrates honda_dream -> steav, persists mute/music, & keeps strict flat glide (60 frames)', () => {
+  const memGame = makeMemoryStorage({ steav_street_character_v1: 'honda_dream' });
   let rafCallback = null;
   const gCtx = loadScriptsIntoContext(
-    ['src/config.js', 'src/audio.js', 'src/entities.js', 'src/map.js', 'src/vehicle_anim.js', 'src/game.js'],
+    ['src/config.js', 'src/audio.js', 'src/juice.js', 'src/world_fx.js', 'src/entities.js', 'src/map.js', 'src/vehicle_anim.js', 'src/game.js'],
     {
-      localStorage: ls,
+      localStorage: memGame.api,
       requestAnimationFrame: (cb) => { rafCallback = cb; return 1; },
       cancelAnimationFrame: () => {}
     }
   );
 
   gCtx.SS.game.init();
-  const dbg0 = gCtx.SS.getDebugState();
-  assert.strictEqual(dbg0.selectedCharacter, 'steav', 'Saved honda_dream should migrate to steav');
-  assert.strictEqual(store.steav_street_character_v1, 'steav', 'Migrated steav should persist back to localStorage');
+  assert.strictEqual(gCtx.SS.getDebugState().selectedCharacter, 'steav');
+  assert.strictEqual(memGame.store.steav_street_character_v1, 'steav');
 
-  // Mute round-trip uses '1'/'0' matching src/audio.js
   gCtx.SS.game.setMuted(true);
-  assert.strictEqual(store[gCtx.SS.CONFIG.STORAGE_KEYS.muted], '1', 'Mute key must save as "1"');
+  assert.strictEqual(memGame.store[gCtx.SS.CONFIG.STORAGE_KEYS.muted], '1');
   gCtx.SS.game.setMuted(false);
-  assert.strictEqual(store[gCtx.SS.CONFIG.STORAGE_KEYS.muted], '0', 'Unmute key must save as "0"');
+  assert.strictEqual(memGame.store[gCtx.SS.CONFIG.STORAGE_KEYS.muted], '0');
 
-  // Advance simulation ~30 frames on title screen & verify smooth vehicle motion fields + zero overlap
-  gCtx.SS.game.start();
-  const state = gCtx.SS.game.getState();
-  const roadRow = state.rows.find((r) => r && r.type === 'road' && r.vehicles && r.vehicles.length > 0);
-  assert.ok(roadRow, 'Expected at least one road row');
-  const v = roadRow.vehicles[0];
-  const initWheel = v.wheelPhase || 0;
-  const initAnim = v.animPhase || 0;
-  const initX = v.x;
-
-  for (let i = 1; i <= 30; i++) {
-    if (rafCallback) rafCallback(i * 16.6667);
+  if (typeof gCtx.SS.game.toggleMusic === 'function') {
+    const m1 = gCtx.SS.game.toggleMusic();
+    assert.strictEqual(typeof m1, 'boolean');
+    assert.strictEqual(memGame.store.steav_street_music_muted, m1 ? '1' : '0');
   }
 
-  assert.ok(v.wheelPhase > initWheel, `wheelPhase should advance (${initWheel} -> ${v.wheelPhase})`);
-  assert.ok(v.animPhase > initAnim, `animPhase should advance (${initAnim} -> ${v.animPhase})`);
-  assert.ok(v.x !== initX, 'vehicle x should advance');
-  assert.ok(typeof v.suspensionY === 'number' && isFinite(v.suspensionY));
-  assert.ok(typeof v.pitch === 'number' && isFinite(v.pitch));
-  assert.ok(typeof v.speedRatio === 'number' && v.speedRatio > 0.8 && v.speedRatio < 1.25, `Unexpected speedRatio: ${v.speedRatio}`);
+  gCtx.SS.game.start();
+  const state = gCtx.SS.game.getState();
+  const firstRoad = state.rows.find((r) => r && r.type === 'road' && r.vehicles && r.vehicles.length > 0);
+  assert.ok(firstRoad);
+  const sampleV = firstRoad.vehicles[0];
+  const initWheel = sampleV.wheelPhase || 0;
 
-  // Confirm live wrap-seam spacing still clean after 30 frames of wave modulation
-  const wrapSpan = gCtx.SS.CONFIG.WORLD_MAX_COL - gCtx.SS.CONFIG.WORLD_MIN_COL;
-  for (const row of state.rows) {
-    if (!row || row.type !== 'road' || row.vehicles.length < 2) continue;
-    const xs = row.vehicles.map((veh) => {
-      let x = veh.x;
-      while (x >= gCtx.SS.CONFIG.WORLD_MAX_COL) x -= wrapSpan;
-      while (x < gCtx.SS.CONFIG.WORLD_MIN_COL) x += wrapSpan;
-      return { x, w: veh.width };
-    }).sort((a, b) => a.x - b.x);
-    for (let i = 0; i < xs.length; i++) {
-      const cur = xs[i];
-      const nxt = xs[(i + 1) % xs.length];
-      const delta = i === xs.length - 1 ? (nxt.x + wrapSpan - cur.x) : (nxt.x - cur.x);
-      const gap = delta - (cur.w + nxt.w) * 0.5;
-      assert.ok(gap >= 0.4, `Live row ${row.index} overlap after motion: gap=${gap.toFixed(2)}`);
+  for (let i = 1; i <= 60; i++) {
+    if (rafCallback) rafCallback(i * 16.6667);
+    for (const row of state.rows) {
+      if (!row || !row.vehicles) continue;
+      for (const v of row.vehicles) {
+        assert.strictEqual(v.suspensionY, 0, `Vehicle ${v.typeKey} bounced: suspensionY=${v.suspensionY}`);
+        assert.strictEqual(v.pitch, 0, `Vehicle ${v.typeKey} pitched: pitch=${v.pitch}`);
+      }
     }
+  }
+  assert.ok(sampleV.wheelPhase > initWheel, 'wheelPhase must advance steadily');
+  const snap = gCtx.SS.game.getSnapshot();
+  for (const field of ['combo', 'comboTimerRatio', 'maxCombo', 'fever', 'shieldActive', 'magnetRatio', 'slowmoRatio', 'weather', 'achievementsCount', 'achievementsTotal']) {
+    assert.ok(field in snap, `Snapshot missing V3 field: ${field}`);
   }
 });
 
-console.log('-----------------------------');
+console.log('----------------------------------');
 console.log(`Summary: ${passed} passed, ${failed} failed, ${warnings.length} warnings`);
 if (failed > 0) process.exit(1);

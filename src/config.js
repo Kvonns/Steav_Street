@@ -26,14 +26,14 @@
     FIXED_STEP: 1 / 60,      // Fixed simulation step (sec)
     MAX_DT: 0.05,            // Clamp frame delta to prevent spiral jumps
 
-    IDLE_TIMEOUT_SEC: 9.5,   // Seconds before sweeper warning/trigger
-    IDLE_WARN_RATIO: 0.7,    // Ratio at which warning horn & red edge pulse start
+    IDLE_TIMEOUT_SEC: 12.5,  // Seconds before sweeper warning/trigger
+    IDLE_WARN_RATIO: 0.72,   // Ratio at which warning horn & red edge pulse start
 
     CAMERA_LERP: 7.5,        // Smooth camera follow speed
     CAMERA_LEAD_ROWS: 2.2,   // Desired rows ahead of player in view
-    CAMERA_DRIFT_START_ROW: 3,
-    CAMERA_DRIFT_BASE: 0.22, // Subtle forward camera pressure (rows/sec)
-    CAMERA_MAX_LAG_ROWS: 4.1,// Distance behind camera that triggers 'swept'
+    CAMERA_DRIFT_START_ROW: 4,
+    CAMERA_DRIFT_BASE: 0.14, // Gentle forward camera pressure (rows/sec)
+    CAMERA_MAX_LAG_ROWS: 4.5,// Distance behind camera that triggers 'swept'
     VIEW_ROWS_BEHIND: 4,     // Rows rendered/kept active behind cameraRow
     VIEW_ROWS_AHEAD: 18,     // Rows rendered/pre-generated ahead of cameraRow
 
@@ -47,6 +47,14 @@
 
     MILESTONE_EVERY: 10,     // KM milestone stone interval in rows
 
+    COMBO_DECAY_SEC: 3.4,    // Seconds before near-miss combo decays
+    FEVER_COMBO: 5,          // Near-miss combo required for FEVER mode
+    SHIELD_INVULN_SEC: 1.3,  // Brief invulnerability after shield absorbs hit
+    MAGNET_DURATION_SEC: 8.0,
+    MAGNET_RADIUS_TILES: 3.5,
+    SLOWMO_DURATION_SEC: 5.5,
+    SLOWMO_SCALE: 0.58,      // Uniform smooth traffic slowdown multiplier
+
     MAX_VFX_QUEUE: 64,       // Safety cap on pending VFX events
     VFX_STALE_SEC: 2.5,      // Prune unconsumed VFX older than this
 
@@ -54,7 +62,8 @@
       bestScore: 'steav_street_best_score_v1',
       totalCoins: 'steav_street_total_coins_v1',
       selectedCharacter: 'steav_street_character_v1',
-      muted: 'steav_street_muted'
+      muted: 'steav_street_muted',
+      musicMuted: 'steav_street_music_muted'
     }
   };
 
@@ -136,13 +145,13 @@
       spriteKey: 'tuktuk',
       width: 1.05,          // Hitbox width in tile units
       visualScale: 1.02,
-      baseSpeed: 1.75,
-      minSpeed: 1.35,
-      maxSpeed: 3.1,
+      baseSpeed: 1.45,
+      minSpeed: 1.15,
+      maxSpeed: 2.55,
       hornKind: 'tuktuk',
       weight: 30,
-      gapMin: 2.35,
-      gapMax: 4.1,
+      gapMin: 3.4,
+      gapMax: 5.8,
       rattle: 1.0,
       wheelDust: true,
       facing: 'left',
@@ -156,13 +165,13 @@
       spriteKey: 'romork',
       width: 1.75,
       visualScale: 1.08,
-      baseSpeed: 1.65,
-      minSpeed: 1.25,
-      maxSpeed: 2.85,
+      baseSpeed: 1.4,
+      minSpeed: 1.1,
+      maxSpeed: 2.35,
       hornKind: 'tuktuk',
       weight: 22,
-      gapMin: 2.65,
-      gapMax: 4.6,
+      gapMin: 3.8,
+      gapMax: 6.4,
       rattle: 0.85,
       wheelDust: true,
       facing: 'left',
@@ -176,13 +185,13 @@
       spriteKey: 'camry',
       width: 1.45,
       visualScale: 1.06,
-      baseSpeed: 2.75,
-      minSpeed: 2.15,
-      maxSpeed: 4.5,
+      baseSpeed: 2.2,
+      minSpeed: 1.75,
+      maxSpeed: 3.65,
       hornKind: 'camry',
       weight: 24,
-      gapMin: 2.8,
-      gapMax: 5.0,
+      gapMin: 4.1,
+      gapMax: 6.8,
       rattle: 0.25,
       wheelDust: true,
       facing: 'left',
@@ -196,13 +205,13 @@
       spriteKey: 'truck',
       width: 1.95,
       visualScale: 1.18,
-      baseSpeed: 1.35,
-      minSpeed: 1.05,
-      maxSpeed: 2.35,
+      baseSpeed: 1.2,
+      minSpeed: 0.95,
+      maxSpeed: 1.95,
       hornKind: 'truck',
       weight: 16,
-      gapMin: 3.0,
-      gapMax: 5.2,
+      gapMin: 4.4,
+      gapMax: 7.0,
       rattle: 1.35,
       wheelDust: true,
       facing: 'left',
@@ -216,13 +225,13 @@
       spriteKey: 'honda_dream',
       width: 0.92,
       visualScale: 0.96,
-      baseSpeed: 3.1,
-      minSpeed: 2.45,
-      maxSpeed: 4.9,
+      baseSpeed: 2.5,
+      minSpeed: 1.95,
+      maxSpeed: 3.9,
       hornKind: 'moto',
       weight: 26,
-      gapMin: 2.3,
-      gapMax: 4.3,
+      gapMin: 3.5,
+      gapMax: 6.0,
       rattle: 0.65,
       wheelDust: true,
       facing: 'left',
@@ -236,13 +245,13 @@
       spriteKey: 'youngster_samurai',
       width: 1.0,
       visualScale: 1.02,
-      baseSpeed: 3.85,
-      minSpeed: 3.15,
-      maxSpeed: 5.75,
+      baseSpeed: 3.05,
+      minSpeed: 2.45,
+      maxSpeed: 4.45,
       hornKind: 'samurai',
       weight: 15,
-      gapMin: 3.1,
-      gapMax: 5.4,
+      gapMin: 4.5,
+      gapMax: 7.2,
       rattle: 0.95,
       wheelDust: true,
       facing: 'left',
@@ -386,6 +395,37 @@
   };
 
   SS.BIOME_ORDER = ['phnom_penh', 'highway', 'countryside', 'pagoda'];
+
+  SS.POWERUP_TYPES = {
+    shield: {
+      key: 'shield',
+      label: 'Golden Lotus Shield',
+      shortLabel: 'Shield',
+      icon: 'assets/sprites/icons/powerup_shield.png',
+      color: '#FFD15C',
+      duration: 0
+    },
+    magnet: {
+      key: 'magnet',
+      label: 'Iced Coffee Charm',
+      shortLabel: 'Magnet',
+      icon: 'assets/sprites/icons/powerup_magnet.png',
+      color: '#E57A96',
+      duration: 8.0,
+      radius: 3.5
+    },
+    slowmo: {
+      key: 'slowmo',
+      label: 'Temple Bell Slow-Mo',
+      shortLabel: 'Slow-Mo',
+      icon: 'assets/sprites/icons/powerup_slowmo.png',
+      color: '#4E9AB5',
+      duration: 5.5,
+      speedScale: 0.58
+    }
+  };
+
+  SS.POWERUP_ORDER = ['shield', 'magnet', 'slowmo'];
 
   SS.DEATH_MESSAGES = {
     hit_tuktuk: { text: 'Bonked by a TukTuk!', culpritSprite: 'tuktuk' },

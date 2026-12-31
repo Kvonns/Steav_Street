@@ -187,13 +187,52 @@ for ($i = 0; $i -lt $order.Count; $i++) {
         $g.DrawEllipse($redPen, $tx - $tr, $ty - $tr, $tr * 2, $tr * 2)
     }
 
-    # Red exhaust dots
+    # Red exhaust dots + exhaustDir arrow
     foreach ($ex in $v.exhaust) {
         $exx = [float]($ox + $ex.x * $drawW)
         $exy = [float]($oy + $ex.y * $drawH)
+        if ($v.PSObject.Properties['exhaustDir']) {
+            $ed = $v.exhaustDir
+            $arrowPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 255, 85, 85), 2.5)
+            $arrowPen.EndCap = [System.Drawing.Drawing2D.LineCap]::ArrowAnchor
+            $g.DrawLine($arrowPen, $exx, $exy, [float]($exx + $ed.dx * 34), [float]($exy + $ed.dy * 34))
+            $arrowPen.Dispose()
+        }
         $g.FillEllipse($redBrush, $exx - 7, $exy - 7, 14, 14)
         $g.DrawEllipse($redPen, $exx - 7, $exy - 7, 14, 14)
         Draw-Cross $g $redPen $exx $exy 9
+    }
+
+    # Lime grounded tire contact markers
+    if ($v.PSObject.Properties['tireContacts']) {
+        $limePen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 160, 255, 45), 2.5)
+        $limeBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 160, 255, 45))
+        foreach ($tc in $v.tireContacts) {
+            $tcx = [float]($ox + $tc.x * $drawW)
+            $tcy = [float]($oy + $tc.y * $drawH)
+            $g.DrawLine($limePen, $tcx - 10, $tcy, $tcx + 10, $tcy)
+            $g.FillEllipse($limeBrush, $tcx - 4, $tcy - 4, 8, 8)
+            $g.DrawEllipse($redPen, $tcx - 4, $tcy - 4, 8, 8)
+        }
+        $limePen.Dispose()
+        $limeBrush.Dispose()
+    }
+
+    # Amber front-side turn blinker marker
+    if ($v.PSObject.Properties['blinker']) {
+        $bl = $v.blinker
+        $bx = [float]($ox + $bl.x * $drawW)
+        $by = [float]($oy + $bl.y * $drawH)
+        $amberBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 255, 155, 20))
+        $bPts = [System.Drawing.PointF[]]@(
+            (New-Object System.Drawing.PointF($bx, ($by - 8))),
+            (New-Object System.Drawing.PointF(($bx + 8), $by)),
+            (New-Object System.Drawing.PointF($bx, ($by + 8))),
+            (New-Object System.Drawing.PointF(($bx - 8), $by))
+        )
+        $g.FillPolygon($amberBrush, $bPts)
+        $g.DrawPolygon($redPen, $bPts)
+        $amberBrush.Dispose()
     }
 
     # Purple sword line (youngster_samurai)
@@ -220,7 +259,7 @@ for ($i = 0; $i -lt $order.Count; $i++) {
 }
 
 # Bottom legend bar
-$legend = "CYAN=wheel ellipse  YELLOW=headlight+cone  ORANGE=taillight  RED=exhaust  GREEN=windshield  MAGENTA=hitchX  PURPLE=sword"
+$legend = "CYAN=wheel ellipse  LIME=tireContacts  YELLOW=headlight+cone  AMBER=blinker  ORANGE=taillight  RED=exhaust+dir  GREEN=windshield  MAGENTA=hitchX  PURPLE=sword"
 $g.DrawString($legend, $smallFont, $dimBrush, 14, [float]($sheetH - 18))
 
 $g.Dispose()

@@ -29,6 +29,12 @@
         { cx: 0.825, cy: 0.755, rx: 0.085, ry: 0.098, angleDeg: -10, style: 'rim', hubColor: '#B8BCC4', rimColor: '#3E424A', spokes: 5 }
       ],
       exhaust: [{ x: 0.90, y: 0.81, strength: 0.95 }],
+      exhaustDir: { dx: 0.979, dy: -0.203 },
+      tireContacts: [
+        { x: 0.103, y: 0.992 },
+        { x: 0.824, y: 0.858 }
+      ],
+      blinker: { x: 0.285, y: 0.621 },
       headlights: [
         { x: 0.06, y: 0.57, r: 0.032 },
         { x: 0.25, y: 0.62, r: 0.042 },
@@ -47,6 +53,13 @@
         { cx: 0.810, cy: 0.700, rx: 0.078, ry: 0.096, angleDeg: -10, style: 'rim', hubColor: '#B4B9C2', rimColor: '#3A3E46', spokes: 6 }
       ],
       exhaust: [{ x: 0.43, y: 0.80, strength: 0.85 }],
+      exhaustDir: { dx: 0.973, dy: -0.232 },
+      tireContacts: [
+        { x: 0.060, y: 0.991 },
+        { x: 0.336, y: 0.880 },
+        { x: 0.807, y: 0.792 }
+      ],
+      blinker: { x: 0.157, y: 0.653 },
       headlights: [
         { x: 0.095, y: 0.71, r: 0.036 },
         { x: 0.110, y: 0.62, r: 0.026 }
@@ -63,6 +76,12 @@
         { cx: 0.835, cy: 0.580, rx: 0.060, ry: 0.122, angleDeg: -8, style: 'rim', hubColor: '#D6DADE', rimColor: '#454952', spokes: 5 }
       ],
       exhaust: [{ x: 0.95, y: 0.46, strength: 0.52 }],
+      exhaustDir: { dx: 0.933, dy: -0.359 },
+      tireContacts: [
+        { x: 0.409, y: 0.986 },
+        { x: 0.819, y: 0.714 }
+      ],
+      blinker: { x: 0.332, y: 0.754 },
       headlights: [
         { x: 0.045, y: 0.59, r: 0.040 },
         { x: 0.255, y: 0.755, r: 0.052 }
@@ -79,6 +98,12 @@
         { cx: 0.790, cy: 0.710, rx: 0.076, ry: 0.110, angleDeg: -10, style: 'lug', hubColor: '#AEB4BC', rimColor: '#363A42', spokes: 6 }
       ],
       exhaust: [{ x: 0.93, y: 0.57, strength: 1.35 }],
+      exhaustDir: { dx: 0.943, dy: -0.333 },
+      tireContacts: [
+        { x: 0.401, y: 0.990 },
+        { x: 0.782, y: 0.818 }
+      ],
+      blinker: { x: 0.290, y: 0.828 },
       headlights: [
         { x: 0.065, y: 0.76, r: 0.040 },
         { x: 0.250, y: 0.83, r: 0.046 }
@@ -95,6 +120,12 @@
         { cx: 0.815, cy: 0.560, rx: 0.116, ry: 0.156, angleDeg: -12, style: 'spoke', hubColor: '#DCDFE4', rimColor: '#41454E', spokes: 8 }
       ],
       exhaust: [{ x: 0.96, y: 0.48, strength: 0.62 }],
+      exhaustDir: { dx: 0.942, dy: -0.335 },
+      tireContacts: [
+        { x: 0.129, y: 0.987 },
+        { x: 0.759, y: 0.756 }
+      ],
+      blinker: { x: 0.385, y: 0.287 },
       headlights: [{ x: 0.275, y: 0.255, r: 0.055 }],
       taillights: [{ x: 0.97, y: 0.345, r: 0.036 }],
       suspension: { ampY: 1.25, freq: 11.2, pitchDeg: 1.55 }
@@ -107,6 +138,12 @@
         { cx: 0.825, cy: 0.665, rx: 0.126, ry: 0.112, angleDeg: -12, style: 'spoke', hubColor: '#DCDFE4', rimColor: '#41454E', spokes: 8 }
       ],
       exhaust: [{ x: 0.96, y: 0.57, strength: 0.72 }],
+      exhaustDir: { dx: 0.935, dy: -0.354 },
+      tireContacts: [
+        { x: 0.125, y: 0.992 },
+        { x: 0.757, y: 0.826 }
+      ],
+      blinker: { x: 0.387, y: 0.504 },
       headlights: [{ x: 0.295, y: 0.475, r: 0.048 }],
       taillights: [{ x: 0.97, y: 0.475, r: 0.032 }],
       sword: { pivotX: 0.275, pivotY: 0.265, tipX: 0.495, tipY: 0.015 },
@@ -201,8 +238,9 @@
   // splitParts.romork = { moto: { img, w, h, anchorX, anchorY }, trailer: { img, w, h, anchorX, anchorY }, hitchX, ready: bool }
   var splitParts = {};
 
-  // Rate-limit maps for exhaust/dust particles (auto-pruned)
+  // Rate-limit maps for exhaust/dust/rain-spray particles (auto-pruned)
   var lastEmitByVeh = Object.create(null);
+  var lastSprayByVeh = Object.create(null);
   var lastPlayerEmit = 0;
   var emitSweepCounter = 0;
 
@@ -339,6 +377,11 @@
     for (var k in lastEmitByVeh) {
       if (now - lastEmitByVeh[k] > 8.0) {
         delete lastEmitByVeh[k];
+      }
+    }
+    for (var s in lastSprayByVeh) {
+      if (now - lastSprayByVeh[s] > 8.0) {
+        delete lastSprayByVeh[s];
       }
     }
   }
@@ -847,6 +890,244 @@
     ctx.restore();
   }
 
+  function drawWetHeadlightReflections(ctx, rig, lx, ly, drawW, drawH, duskFactor, rainIntensity, honkFlash, time, seed) {
+    if (rainIntensity <= 0.15 && duskFactor <= 0.25) return;
+    if (!rig || !Array.isArray(rig.headlights) || rig.headlights.length === 0) return;
+
+    var wetStrength = clamp(rainIntensity * 0.85 + duskFactor * 0.55 + honkFlash * 0.35, 0, 1.15);
+    var groundY = ly + drawH * 0.94;
+    var hasLinGrad = typeof ctx.createLinearGradient === 'function';
+
+    ctx.save();
+    for (var i = 0; i < rig.headlights.length; i++) {
+      var hl = rig.headlights[i];
+      var hx = lx + hl.x * drawW;
+      var stripLen = drawW * (0.48 + rainIntensity * 0.55 + duskFactor * 0.22);
+      var shimmer = 0.78 + 0.22 * Math.sin(time * 13.5 + seed * 19.1 + i * 2.3);
+      var alpha = clamp((0.12 + rainIntensity * 0.22 + duskFactor * 0.14 + honkFlash * 0.16) * shimmer * (i === 0 ? 1.0 : 0.72), 0, 0.44);
+      if (alpha <= 0.02) continue;
+
+      // Ground strip Y slightly staggered per lamp for isometric depth
+      var ry = groundY - i * 4.5 + (hl.y > 0.7 ? 2.5 : -2.0);
+      var rh = Math.max(4.5, 7.5 + rainIntensity * 6.0);
+
+      if (hasLinGrad) {
+        var grad = ctx.createLinearGradient(hx, ry, hx - stripLen, ry);
+        grad.addColorStop(0, 'rgba(255, 240, 180, ' + alpha.toFixed(3) + ')');
+        grad.addColorStop(0.35, 'rgba(255, 222, 134, ' + (alpha * 0.58).toFixed(3) + ')');
+        grad.addColorStop(1, 'rgba(255, 210, 118, 0)');
+        ctx.fillStyle = grad;
+      } else {
+        ctx.fillStyle = 'rgba(255, 234, 158, ' + (alpha * 0.5).toFixed(3) + ')';
+      }
+      ctx.beginPath();
+      safeEllipse(ctx, hx - stripLen * 0.46, ry, stripLen * 0.54, rh * 0.5, 0);
+      ctx.fill();
+
+      // Crisp specular ripple glints along the wet reflection ribbon during rain
+      if (rainIntensity > 0.22) {
+        var ripplePhase = ((time * 3.8 + seed * 7.3 + i * 0.41) % 1);
+        ctx.fillStyle = 'rgba(255, 252, 235, ' + (alpha * 0.75 * wetStrength * (1 - ripplePhase)).toFixed(3) + ')';
+        ctx.beginPath();
+        safeEllipse(
+          ctx,
+          hx - stripLen * (0.14 + ripplePhase * 0.58),
+          ry + Math.sin(time * 9 + i) * 1.4,
+          Math.max(4, stripLen * 0.08),
+          Math.max(1.2, rh * 0.16),
+          0
+        );
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawBlinkerSpark(ctx, rig, typeKey, lx, ly, drawW, drawH, time, seed) {
+    if (typeKey !== 'tuktuk' && typeKey !== 'camry' && typeKey !== 'truck' && typeKey !== 'romork') return;
+    if (!rig) return;
+    // Blink cadence offset per vehicle so cars feel organically alive on the street
+    var phase = ((time * 1.85 + seed * 6.4) % 1.0);
+    if (phase > 0.42) return;
+    var blink = Math.sin((phase / 0.42) * Math.PI);
+    var pt = rig.blinker || (rig.headlights && rig.headlights[rig.headlights.length - 1]);
+    if (!pt) return;
+
+    var bx = lx + pt.x * drawW;
+    var by = ly + pt.y * drawH;
+    var br = Math.max(4.5, Math.min(drawW, drawH) * 0.085);
+
+    ctx.save();
+    if (typeof ctx.createRadialGradient === 'function') {
+      var bg = ctx.createRadialGradient(bx, by, 1, bx, by, br * 1.8);
+      bg.addColorStop(0, 'rgba(255, 198, 66, ' + (0.85 * blink).toFixed(3) + ')');
+      bg.addColorStop(0.5, 'rgba(255, 148, 32, ' + (0.42 * blink).toFixed(3) + ')');
+      bg.addColorStop(1, 'rgba(255, 128, 24, 0)');
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.arc(bx, by, br * 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(255, 178, 48, ' + (0.72 * blink).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(bx, by, br * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Crisp hot amber pixel core
+    ctx.fillStyle = 'rgba(255, 240, 170, ' + (0.92 * blink).toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.arc(bx, by, Math.max(1.8, br * 0.34), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawSlowmoTrail(ctx, bodyImg, bodyDrawW, bodyDrawH, bodyAnchorX, bodyAnchorY, speed, time) {
+    var gxBase = -bodyDrawW * bodyAnchorX;
+    var gyBase = -bodyDrawH * bodyAnchorY;
+    var step = Math.max(7, Math.min(20, 6 + speed * 3.0));
+    var pulse = 0.85 + 0.15 * Math.sin(time * 9.0);
+
+    ctx.save();
+    for (var i = 2; i >= 1; i--) {
+      // Trail extends behind (+X in local facing-left space)
+      var offset = step * i * pulse;
+      var a = i === 1 ? 0.24 : 0.12;
+      if ('globalAlpha' in ctx) ctx.globalAlpha = a;
+      ctx.drawImage(bodyImg, gxBase + offset, gyBase, bodyDrawW, bodyDrawH);
+
+      // Subtle cyan-gold chrono rim halo across the ghost position
+      ctx.fillStyle = i === 1
+        ? 'rgba(128, 224, 245, 0.08)'
+        : 'rgba(255, 224, 128, 0.06)';
+      ctx.beginPath();
+      safeEllipse(
+        ctx,
+        gxBase + bodyDrawW * 0.5 + offset,
+        gyBase + bodyDrawH * 0.62,
+        bodyDrawW * 0.42,
+        bodyDrawH * 0.26,
+        0
+      );
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawKatanaWindRibbon(ctx, rig, lx, ly, drawW, drawH, time, seed, fever, boost) {
+    if (!rig || !rig.sword) return;
+    var sw = rig.sword;
+    var tx = lx + sw.tipX * drawW;
+    var ty = ly + sw.tipY * drawH;
+    var midX = lx + lerp(sw.pivotX, sw.tipX, 0.62) * drawW;
+    var midY = ly + lerp(sw.pivotY, sw.tipY, 0.62) * drawH;
+
+    var wave = Math.sin(time * 11.5 + seed * 9.2) * 6.5;
+    var ribLen = drawW * (fever ? 0.68 : 0.48);
+    var intensity = fever ? 1.0 : 0.72 + (boost || 0) * 0.28;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+
+    // Outer luminous gold/cyan samurai wind ribbon trailing behind (+X in local facing-left space)
+    ctx.strokeStyle = fever
+      ? 'rgba(255, 214, 92, ' + (0.62 * intensity).toFixed(3) + ')'
+      : 'rgba(196, 238, 255, ' + (0.48 * intensity).toFixed(3) + ')';
+    ctx.lineWidth = fever ? 5.2 : 3.6;
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.quadraticCurveTo(tx + ribLen * 0.45, ty - 6 + wave, tx + ribLen, ty + 10 - wave * 0.6);
+    ctx.stroke();
+
+    // Inner razor-sharp white core ribbon
+    ctx.strokeStyle = 'rgba(255, 254, 242, ' + (0.82 * intensity).toFixed(3) + ')';
+    ctx.lineWidth = fever ? 2.2 : 1.5;
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.quadraticCurveTo(tx + ribLen * 0.42, ty - 4 + wave * 0.7, tx + ribLen * 0.85, ty + 6 - wave * 0.4);
+    ctx.stroke();
+
+    // Secondary soft trailing ribbon from blade mid-spine
+    ctx.strokeStyle = fever
+      ? 'rgba(255, 168, 72, 0.36)'
+      : 'rgba(255, 236, 178, 0.30)';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(midX, midY);
+    ctx.quadraticCurveTo(midX + ribLen * 0.38, midY + 4 - wave * 0.5, midX + ribLen * 0.72, midY + 12 + wave * 0.3);
+    ctx.stroke();
+
+    // Twinkling sparks dancing along the ribbon wake
+    for (var i = 0; i < 3; i++) {
+      var u = ((time * (2.6 + i * 0.55) + seed * 5.3 + i * 0.33) % 1.0);
+      var spX = tx + u * ribLen * 0.92;
+      var spY = ty + u * 8 + Math.sin(u * Math.PI * 2 + time * 8 + i) * 5;
+      var sr = (1 - u) * (fever ? 4.8 : 3.5);
+      if (sr < 0.8) continue;
+      ctx.fillStyle = fever
+        ? 'rgba(255, 232, 130, ' + ((1 - u) * 0.9).toFixed(3) + ')'
+        : 'rgba(255, 255, 255, ' + ((1 - u) * 0.82).toFixed(3) + ')';
+      drawStarShape(ctx, spX, spY, 4, sr, sr * 0.28);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function getTireContactPoints(rig) {
+    if (rig && Array.isArray(rig.tireContacts) && rig.tireContacts.length > 0) {
+      return rig.tireContacts;
+    }
+    if (rig && Array.isArray(rig.wheelBottoms) && rig.wheelBottoms.length > 0) {
+      return rig.wheelBottoms;
+    }
+    if (rig && Array.isArray(rig.wheels) && rig.wheels.length > 0) {
+      var pts = [];
+      for (var i = 0; i < rig.wheels.length; i++) {
+        var w = rig.wheels[i];
+        pts.push({ x: w.cx, y: clamp(w.cy + w.ry * 0.92, 0, 1) });
+      }
+      return pts;
+    }
+    return [{ x: 0.25, y: 0.92 }, { x: 0.80, y: 0.78 }];
+  }
+
+  function maybeEmitRainSpray(emitParticle, veh, rig, drawX, drawY, drawW, drawH, anchorX, anchorY, dir, flip, time, isMoving, rainIntensity, speed) {
+    if (typeof emitParticle !== 'function' || !isMoving || rainIntensity <= 0.25) return;
+    var id = veh.id != null ? String(veh.id) : (veh.typeKey + '_' + (veh.row || 0));
+    var interval = lerp(0.18, 0.085, clamp(rainIntensity, 0, 1));
+    var last = lastSprayByVeh[id];
+    if (last != null && time - last < interval) return;
+    if (last != null && time < last) lastSprayByVeh[id] = time;
+    lastSprayByVeh[id] = time;
+
+    var contacts = getTireContactPoints(rig);
+    var lx = -drawW * anchorX;
+    var ly = -drawH * anchorY;
+    var xSign = flip ? -1 : 1;
+    var sp = clamp(speed / 3.0, 0.65, 1.65);
+
+    for (var i = 0; i < contacts.length; i++) {
+      var c = contacts[i];
+      var wx = drawX + (lx + c.x * drawW) * xSign;
+      var wy = drawY + (ly + c.y * drawH);
+      emitParticle({
+        kind: 'spray',
+        x: wx,
+        y: wy,
+        vx: -dir * (26 + Math.random() * 22) * sp,
+        vy: -(14 + Math.random() * 14) * rainIntensity,
+        r: (2.6 + Math.random() * 2.2) * (0.75 + rainIntensity * 0.45),
+        color: '#CFEBF7',
+        alpha: clamp(0.32 + rainIntensity * 0.28, 0.2, 0.62),
+        life: 0.22 + Math.random() * 0.14,
+        row: veh.row,
+        col: (veh.x != null ? veh.x : 0) - dir * (i === 0 ? 0.35 : 0.65),
+        dir: dir,
+        vehicleType: veh.typeKey || 'tuktuk'
+      });
+    }
+  }
+
   function maybeEmitExhaust(emitParticle, veh, rig, feel, drawX, drawY, drawW, drawH, anchorX, anchorY, dir, flip, time, isMoving, bounceY) {
     if (typeof emitParticle !== 'function' || !isMoving || !rig || !Array.isArray(rig.exhaust)) return;
     var id = veh.id != null ? String(veh.id) : (veh.typeKey + '_' + (veh.row || 0));
@@ -861,6 +1142,12 @@
     var lx = -drawW * anchorX;
     var ly = -drawH * anchorY;
     var exSign = flip ? -1 : 1;
+    var exDir = (rig.exhaustDir && typeof rig.exhaustDir.dx === 'number')
+      ? rig.exhaustDir
+      : { dx: 1.0, dy: -0.25 };
+    var exMag = Math.max(0.001, Math.hypot ? Math.hypot(exDir.dx, exDir.dy) : Math.sqrt(exDir.dx * exDir.dx + exDir.dy * exDir.dy));
+    var dirX = (exDir.dx / exMag) * exSign;
+    var dirY = exDir.dy / exMag;
 
     for (var i = 0; i < rig.exhaust.length; i++) {
       var ex = rig.exhaust[i];
@@ -869,13 +1156,14 @@
       var localY = ly + ex.y * drawH;
       var wx = drawX + localX * exSign;
       var wy = drawY + bounceY + localY;
+      var spd = (20 + Math.random() * 14) * Math.min(1.4, strength);
 
       emitParticle({
         kind: 'exhaust',
         x: wx,
         y: wy,
-        vx: -dir * (18 + Math.random() * 14) * Math.min(1.4, strength),
-        vy: -(8 + Math.random() * 10),
+        vx: dirX * spd,
+        vy: dirY * spd - Math.random() * 6,
         r: (feel.exhaustR || 4.5) * (0.75 + strength * 0.3),
         color: feel.exhaustColor || '#E6D9C3',
         alpha: clamp(0.45 * strength, 0.24, 0.65),
@@ -905,6 +1193,9 @@
     var drawH = typeof opts.drawH === 'number' ? opts.drawH : (sprite.h || 72);
     var time = typeof opts.time === 'number' ? opts.time : 0;
     var duskFactor = clamp(typeof opts.duskFactor === 'number' ? opts.duskFactor : 0, 0, 1);
+    var rainIntensity = clamp(typeof opts.rainIntensity === 'number' ? opts.rainIntensity : 0, 0, 1);
+    var fever = Boolean(opts.fever);
+    var slowmo = Boolean(opts.slowmo);
     var isMoving = opts.isMoving !== false;
     var seed = hashId(veh.id != null ? veh.id : (typeKey + '_' + (veh.row || 0)));
 
@@ -971,8 +1262,16 @@
     ctx.translate(drawX, drawY);
     if (flip) ctx.scale(-1, 1);
 
+    // Layer 0.5: Wet-road shimmering headlight reflections during monsoon rain / dusk
+    drawWetHeadlightReflections(ctx, rig, lx, ly, drawW, drawH, duskFactor, rainIntensity, honkFlash, time, seed);
+
     // Layer 1: Soft headlight beam cones extending forward (-X in local facing-left space)
     drawHeadlightCones(ctx, rig, feel, lx, ly, drawW, drawH, duskFactor, honkFlash, isMoving, time, seed);
+
+    // Layer 1.5: Slow-Mo Chrono afterimage ghost trail behind gliding vehicle
+    if (slowmo && isMoving) {
+      drawSlowmoTrail(ctx, bodyImg, bodyDrawW, bodyDrawH, bodyAnchorX, bodyAnchorY, speed, time);
+    }
 
     // Layer 2: Speed streaks trailing behind fast vehicles (+X in local facing-left space)
     if (isMoving) {
@@ -1017,15 +1316,22 @@
     // Layer 7: Warm headlamp bulb flares & brake tail-light glows
     drawLightsGlow(ctx, rig, lx, ly, drawW, drawH, duskFactor, honkFlash, speedRatio, time, seed);
 
-    // Layer 8: Steav / youngster_samurai signature katana highlight & spark!
+    // Layer 7.5: Authentic pulsing amber turn/hazard blinker corner spark
+    drawBlinkerSpark(ctx, rig, typeKey, lx, ly, drawW, drawH, time, seed);
+
+    // Layer 8: Steav / youngster_samurai signature katana glint + luminous wind ribbon!
     if (typeKey === 'youngster_samurai') {
-      drawSwordGlint(ctx, rig, lx, ly, drawW, drawH, time, seed, honkFlash * 0.6);
+      if (isMoving) {
+        drawKatanaWindRibbon(ctx, rig, lx, ly, drawW, drawH, time, seed, fever, honkFlash * 0.6);
+      }
+      drawSwordGlint(ctx, rig, lx, ly, drawW, drawH, time, seed, honkFlash * 0.6 + (fever ? 0.35 : 0));
     }
 
     ctx.restore();
 
-    // Layer 9: Throttled exhaust puffs in world coordinates
+    // Layer 9: Throttled exhaust puffs & monsoon tire-spray rooster tails in world coordinates
     maybeEmitExhaust(opts.emitParticle, veh, rig, feel, drawX, drawY, drawW, drawH, anchorX, anchorY, dir, flip, time, isMoving, totalBounceY);
+    maybeEmitRainSpray(opts.emitParticle, veh, rig, drawX, drawY, drawW, drawH, anchorX, anchorY, dir, flip, time, isMoving, rainIntensity, speed);
 
     return true;
   }
@@ -1160,7 +1466,10 @@
       // Rotating spoked wheels
       drawSpinningWheels(ctx, rig, lx, ly, drawW, drawH, wheelPhase, false);
 
-      // Gleaming katana highlight sweep
+      // Gleaming katana highlight sweep + wind ribbon during hop/fever
+      if (isHopping || opts.fever) {
+        drawKatanaWindRibbon(ctx, rig, lx, ly, drawW, drawH, time, 0.35, Boolean(opts.fever), isHopping ? 1.0 : 0.2);
+      }
       drawSwordGlint(ctx, rig, lx, ly, drawW, drawH, time, 0.35, isHopping ? 0.95 : 0.15);
 
       // Dramatic comic katana *SHING!* slash arc mid-hop!

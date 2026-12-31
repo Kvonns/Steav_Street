@@ -92,6 +92,8 @@
     var rows = [];
     var coinSeq = 1;
     var propSeq = 1;
+    var nextPowerupRow = 14 + Math.floor(rng() * 8);
+    var lastPowerupType = null;
 
     // Generation state for smooth lane rhythm & reachability
     var runType = 'safe'; // 'safe' | 'road' | 'water'
@@ -106,6 +108,8 @@
       rows = [];
       coinSeq = 1;
       propSeq = 1;
+      nextPowerupRow = 14 + Math.floor(rng() * 8);
+      lastPowerupType = null;
       runType = 'safe';
       runRemaining = 2;
       lastDir = 1;
@@ -238,20 +242,20 @@
       var spanMax = cfg.WORLD_MAX_COL;
       var span = spanMax - spanMin;
 
-      // Determine balanced count so lanes feel lively without impossible walls
-      var minGap = (vDef.gapMin || 2.5) + vDef.width * 0.6;
-      var maxGap = (vDef.gapMax || 4.4) + vDef.width * 0.7;
-      var x = spanMin + rng() * 1.8;
-      var safetyCap = 6;
+      // Determine relaxed, playable vehicle count with plenty of open space to weave
+      var minGap = (vDef.gapMin || 3.6) + vDef.width * 0.75;
+      var maxGap = (vDef.gapMax || 6.2) + vDef.width * 0.85;
+      var x = spanMin + rng() * 2.2;
+      var safetyCap = 3;
       var created = 0;
 
-      while (x < spanMax - 0.6 && created < safetyCap) {
+      while (x < spanMax - 0.8 && created < safetyCap) {
         if (SS.createVehicle) {
           rowObj.vehicles.push(SS.createVehicle(vTypeKey, rowObj.index, x, dir, speed));
         }
         created++;
         var gap = minGap + rng() * (maxGap - minGap);
-        // Guarantee at least one comfortable passable gap between vehicles
+        // Guarantee generous passable gaps between vehicles
         x += gap;
       }
 
@@ -260,8 +264,8 @@
         rowObj.vehicles.push(SS.createVehicle(vTypeKey, rowObj.index, spanMin + span * 0.5, dir, speed));
       }
 
-      // Normalize into [spanMin, spanMax) and guarantee passable gap across the wrap seam
-      var minClearGap = 1.35;
+      // Normalize into [spanMin, spanMax) and guarantee generous gap across the wrap seam
+      var minClearGap = 2.6;
       function requiredBetween(a, b) {
         return (a.width + b.width) * 0.5 + minClearGap;
       }
@@ -328,10 +332,9 @@
     function populateWaterRafts(rowObj, dir, speed, diff) {
       var spanMin = cfg.WORLD_MIN_COL;
       var spanMax = cfg.WORLD_MAX_COL;
-      // Wide forgiving rafts early, gently trimmer later
-      var raftW = Math.max(2.35, 3.35 - diff * 0.45 + (rng() * 0.45 - 0.15));
+      var raftW = Math.max(2.6, 3.6 - diff * 0.4 + (rng() * 0.4 - 0.1));
       raftW = Math.round(raftW * 100) / 100;
-      var gap = Math.max(1.5, Math.min(raftW * 0.95, 2.1 + rng() * 0.95));
+      var gap = Math.max(1.4, Math.min(raftW * 0.85, 1.9 + rng() * 0.85));
       var step = raftW + gap;
 
       var x = spanMin + rng() * step * 0.65;
@@ -353,6 +356,45 @@
       }
     }
 
+    function maybeSpawnPowerup(rowObj, openCols) {
+      if (!rowObj || rowObj.index < nextPowerupRow) return;
+      if (rowObj.type === 'water') return;
+      var candidates = (openCols && openCols.length > 0) ? openCols : [];
+      if (candidates.length === 0) return;
+
+      // Avoid placing directly on top of an existing coin when possible
+      var coinCols = {};
+      if (rowObj.coins) {
+        for (var c = 0; c < rowObj.coins.length; c++) coinCols[rowObj.coins[c].col] = true;
+      }
+      var preferred = candidates.filter(function (col) { return !coinCols[col]; });
+      var pickPool = preferred.length > 0 ? preferred : candidates;
+      var col = pick(rng, pickPool);
+      if (col == null) return;
+
+      var allTypes = SS.POWERUP_ORDER || ['shield', 'magnet', 'slowmo'];
+      var typePool = lastPowerupType
+        ? allTypes.filter(function (t) { return t !== lastPowerupType; })
+        : allTypes;
+      var typeKey = pick(rng, typePool) || 'shield';
+      lastPowerupType = typeKey;
+
+      var pw = SS.createPowerup
+        ? SS.createPowerup(typeKey, rowObj.index, col)
+        : {
+            id: 'pw_' + rowObj.index + '_' + col,
+            type: typeKey,
+            typeKey: typeKey,
+            key: typeKey,
+            row: rowObj.index,
+            col: col,
+            collected: false,
+            bobOffset: rng() * Math.PI * 2
+          };
+      rowObj.powerups.push(pw);
+      nextPowerupRow = rowObj.index + 14 + Math.floor(rng() * 9);
+    }
+
     function buildStarterRow(index) {
       var biome = SS.getBiome('phnom_penh');
       var rowObj = {
@@ -365,12 +407,14 @@
         vehicles: [],
         props: [],
         coins: [],
+        powerups: [],
         rafts: [],
         label: index === 0 ? '0 km' : '',
         isMilestone: index === 0,
         milestoneKm: index === 0 ? 0 : null,
         hasCrosswalk: false,
         warningEdge: false,
+        isBlitzLane: false,
         difficulty: 0,
         walkableCols: []
       };
@@ -415,12 +459,14 @@
         vehicles: [],
         props: [],
         coins: [],
+        powerups: [],
         rafts: [],
         label: '',
         isMilestone: false,
         milestoneKm: null,
         hasCrosswalk: false,
         warningEdge: false,
+        isBlitzLane: false,
         difficulty: diff,
         walkableCols: []
       };
@@ -500,6 +546,8 @@
         }
       }
 
+      maybeSpawnPowerup(rowObj, openCols);
+
       if (index > 0 && index % milestoneEvery === 0) {
         addMilestoneStone(rowObj);
       }
@@ -515,10 +563,11 @@
       var dir = (rng() < 0.72) ? -lastDir : lastDir;
       lastDir = dir;
 
-      var speedBase = vDef.minSpeed + (vDef.maxSpeed - vDef.minSpeed) * Math.min(1, diff * 0.78 + rng() * 0.28);
+      var speedBase = vDef.minSpeed + (vDef.maxSpeed - vDef.minSpeed) * Math.min(1, diff * 0.68 + rng() * 0.24);
       var speed = speedBase * (biome.speedMult || 1.0);
-      if (index < 6) speed *= 0.82;
+      if (index < 10) speed *= 0.85;
       speed = Math.round(speed * 100) / 100;
+      var isBlitz = (index > 16 && vTypeKey === 'youngster_samurai' && rng() < 0.55);
 
       var rowObj = {
         index: index,
@@ -530,12 +579,14 @@
         vehicles: [],
         props: [],
         coins: [],
+        powerups: [],
         rafts: [],
         label: '',
         isMilestone: false,
         milestoneKm: null,
         hasCrosswalk: rng() < (biome.crosswalkChance || 0.2),
-        warningEdge: vTypeKey === 'youngster_samurai' || speed >= 3.9,
+        warningEdge: isBlitz || vTypeKey === 'youngster_samurai' || speed >= 3.9,
+        isBlitzLane: isBlitz,
         difficulty: diff,
         walkableCols: []
       };
@@ -553,6 +604,8 @@
         rowObj.coins.push(makeCoin(riskCol, true));
       }
 
+      maybeSpawnPowerup(rowObj, rowObj.walkableCols);
+
       if (index > 0 && index % milestoneEvery === 0) {
         addMilestoneStone(rowObj);
       }
@@ -564,7 +617,7 @@
       var dir = (rng() < 0.8) ? -lastDir : lastDir;
       lastDir = dir;
 
-      var speed = Math.min(2.25, 0.92 + diff * 0.7 + rng() * 0.28);
+      var speed = Math.min(1.9, 0.8 + diff * 0.55 + rng() * 0.22);
       speed = Math.round(speed * 100) / 100;
 
       var rowObj = {
@@ -577,12 +630,14 @@
         vehicles: [],
         props: [],
         coins: [],
+        powerups: [],
         rafts: [],
         label: '',
         isMilestone: false,
         milestoneKm: null,
         hasCrosswalk: false,
         warningEdge: false,
+        isBlitzLane: false,
         difficulty: diff,
         walkableCols: []
       };
@@ -629,13 +684,13 @@
         } else {
           runType = 'road';
           var minR = biome.minRoadRun || 1;
-          var maxR = Math.min(5, (biome.maxRoadRun || 4) + (diff > 0.7 ? 1 : 0));
-          if (index < 6) {
-            runRemaining = 1; // gentle first crossing
-          } else if (index < 12) {
+          var maxR = Math.min(index < 25 ? 3 : 4, biome.maxRoadRun || 3);
+          if (index < 8) {
+            runRemaining = 1; // gentle early crossings
+          } else if (index < 16) {
             runRemaining = 1 + Math.floor(rng() * 2);
           } else {
-            runRemaining = minR + Math.floor(rng() * (maxR - minR + 1));
+            runRemaining = minR + Math.floor(rng() * (Math.max(minR, maxR) - minR + 1));
           }
         }
       }

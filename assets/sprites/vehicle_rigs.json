@@ -20,6 +20,12 @@
         { "x": 0.955, "y": 0.655, "r": 0.024 }
       ],
       "windshield": { "x1": 0.066, "y1": 0.358, "x2": 0.330, "y2": 0.563 },
+      "tireContacts": [
+        { "x": 0.103, "y": 0.992 },
+        { "x": 0.824, "y": 0.858 }
+      ],
+      "blinker": { "x": 0.285, "y": 0.621 },
+      "exhaustDir": { "dx": 0.979, "dy": -0.203 },
       "suspension": { "ampY": 1.6, "freq": 7.2, "pitchDeg": 1.0 },
       "anchorX": 0.46,
       "anchorY": 0.9
@@ -42,6 +48,13 @@
       "taillights": [
         { "x": 0.974, "y": 0.566, "r": 0.022 }
       ],
+      "tireContacts": [
+        { "x": 0.060, "y": 0.991 },
+        { "x": 0.336, "y": 0.880 },
+        { "x": 0.807, "y": 0.792 }
+      ],
+      "blinker": { "x": 0.157, "y": 0.653 },
+      "exhaustDir": { "dx": 0.973, "dy": -0.232 },
       "suspension": { "ampY": 1.5, "freq": 5.8, "pitchDeg": 0.9 },
       "hitchX": 0.418,
       "anchorX": 0.49,
@@ -65,6 +78,12 @@
         { "x": 0.965, "y": 0.295, "r": 0.028 }
       ],
       "windshield": { "x1": 0.234, "y1": 0.180, "x2": 0.521, "y2": 0.505 },
+      "tireContacts": [
+        { "x": 0.409, "y": 0.986 },
+        { "x": 0.819, "y": 0.714 }
+      ],
+      "blinker": { "x": 0.332, "y": 0.754 },
+      "exhaustDir": { "dx": 0.933, "dy": -0.359 },
       "suspension": { "ampY": 1.1, "freq": 4.8, "pitchDeg": 0.7 },
       "anchorX": 0.48,
       "anchorY": 0.87
@@ -87,6 +106,12 @@
         { "x": 0.953, "y": 0.570, "r": 0.024 }
       ],
       "windshield": { "x1": 0.047, "y1": 0.404, "x2": 0.316, "y2": 0.649 },
+      "tireContacts": [
+        { "x": 0.401, "y": 0.990 },
+        { "x": 0.782, "y": 0.818 }
+      ],
+      "blinker": { "x": 0.290, "y": 0.828 },
+      "exhaustDir": { "dx": 0.943, "dy": -0.333 },
       "suspension": { "ampY": 2.1, "freq": 4.2, "pitchDeg": 0.8 },
       "anchorX": 0.48,
       "anchorY": 0.89
@@ -107,6 +132,12 @@
       "taillights": [
         { "x": 0.950, "y": 0.279, "r": 0.032 }
       ],
+      "tireContacts": [
+        { "x": 0.129, "y": 0.987 },
+        { "x": 0.759, "y": 0.756 }
+      ],
+      "blinker": { "x": 0.385, "y": 0.287 },
+      "exhaustDir": { "dx": 0.942, "dy": -0.335 },
       "suspension": { "ampY": 1.7, "freq": 8.4, "pitchDeg": 1.6 },
       "anchorX": 0.44,
       "anchorY": 0.92
@@ -127,6 +158,12 @@
       "taillights": [
         { "x": 0.952, "y": 0.492, "r": 0.030 }
       ],
+      "tireContacts": [
+        { "x": 0.125, "y": 0.992 },
+        { "x": 0.757, "y": 0.826 }
+      ],
+      "blinker": { "x": 0.387, "y": 0.504 },
+      "exhaustDir": { "dx": 0.935, "dy": -0.354 },
       "suspension": { "ampY": 2.0, "freq": 9.0, "pitchDeg": 2.2 },
       "sword": { "pivotX": 0.272, "pivotY": 0.262, "tipX": 0.491, "tipY": 0.011 },
       "anchorX": 0.43,

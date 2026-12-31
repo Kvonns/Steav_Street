@@ -4,9 +4,9 @@
   var SS = (window.SS = window.SS || {});
 
   var DEFAULT_CHARACTERS = [
-    { id: "monk", name: "Buddhist Monk", shortName: "Monk", sprite: "monk" },
-    { id: "stray_dog", name: "Stray Street Dog", shortName: "Stray Dog", sprite: "stray_dog" },
-    { id: "steav", name: "Steav", shortName: "Steav", sprite: "youngster_samurai" }
+    { id: "monk", name: "Buddhist Monk", shortName: "Monk", sprite: "monk", tag: "Balanced" },
+    { id: "stray_dog", name: "Stray Street Dog", shortName: "Stray Dog", sprite: "stray_dog", tag: "Agile" },
+    { id: "steav", name: "Steav", shortName: "Steav", sprite: "youngster_samurai", tag: "Samurai Moto" }
   ];
 
   var BIOME_LABELS = {
@@ -14,6 +14,15 @@
     highway: "Highway",
     countryside: "Countryside",
     pagoda: "Pagoda"
+  };
+
+  var WEATHER_LABELS = {
+    clear_morning: "Morning",
+    golden_hour: "Golden Hr",
+    monsoon: "Monsoon",
+    sunset_festival: "Sunset",
+    lantern_night: "Lanterns",
+    clear: "Clear"
   };
 
   var REASON_MAP = {
@@ -31,6 +40,12 @@
     monk: "Monk",
     stray_dog: "Stray Dog",
     steav: "Steav"
+  };
+
+  var DEFAULT_TAGS = {
+    monk: "Balanced",
+    stray_dog: "Agile",
+    steav: "Samurai Moto"
   };
 
   var WATER_EMBLEM_SVG =
@@ -62,7 +77,8 @@
           id: c.id,
           name: c.name || c.label || c.id,
           shortName: SHORT_NAMES[c.id] || c.shortName || c.name || c.label || c.id,
-          sprite: c.sprite || c.spriteKey || c.id
+          sprite: c.sprite || c.spriteKey || c.id,
+          tag: c.tag || DEFAULT_TAGS[c.id] || ""
         };
       });
     }
@@ -109,12 +125,48 @@
     };
   }
 
+  function resolveWeather(snapshot) {
+    var raw = snapshot.weather;
+    if (!raw) {
+      return { id: "clear_morning", label: "Morning" };
+    }
+    if (typeof raw === "object") {
+      var id = String(raw.id || "clear_morning").toLowerCase();
+      return {
+        id: id,
+        label: raw.label || WEATHER_LABELS[id] || "Clear"
+      };
+    }
+    var key = String(raw).toLowerCase();
+    return {
+      id: key,
+      label: WEATHER_LABELS[key] || raw
+    };
+  }
+
+  function formatComboLabel(combo, fever) {
+    if (SS.juice && typeof SS.juice.getComboStyle === "function") {
+      var style = SS.juice.getComboStyle(combo);
+      if (style && style.label) return style.label;
+    }
+    if (fever || combo >= 5) return "x" + combo + " FEVER!";
+    if (combo === 4) return "x4 HOT!";
+    if (combo === 3) return "x3 SLICK!";
+    return "x" + combo + " NICE!";
+  }
+
   function spriteSrc(spriteKey) {
     if (!spriteKey) return "";
     if (spriteKey.indexOf("/") !== -1 || spriteKey.indexOf(".png") !== -1) {
       return spriteKey;
     }
     return "assets/sprites/" + spriteKey + ".png";
+  }
+
+  function clamp01(v) {
+    var n = Number(v);
+    if (!isFinite(n)) return 0;
+    return Math.max(0, Math.min(1, n));
   }
 
   function createUI(callbacks) {
@@ -128,14 +180,27 @@
       hudCoins: document.getElementById("hud-coins"),
       hudKm: document.getElementById("hud-km"),
       hudBiome: document.getElementById("hud-biome"),
+      hudWeather: document.getElementById("hud-weather"),
+      hudWeatherSep: document.getElementById("hud-weather-sep"),
+      btnMusic: document.getElementById("btn-music"),
       btnMute: document.getElementById("btn-mute"),
       btnPause: document.getElementById("btn-pause"),
+
+      comboBadge: document.getElementById("combo-badge"),
+      comboText: document.getElementById("combo-text"),
+      comboFill: document.getElementById("combo-fill"),
+      puShield: document.getElementById("pu-shield"),
+      puMagnet: document.getElementById("pu-magnet"),
+      puMagnetFill: document.getElementById("pu-magnet-fill"),
+      puSlowmo: document.getElementById("pu-slowmo"),
+      puSlowmoFill: document.getElementById("pu-slowmo-fill"),
 
       overlayTitle: document.getElementById("overlay-title"),
       overlayPause: document.getElementById("overlay-pause"),
       overlayGameover: document.getElementById("overlay-gameover"),
       titleBestChip: document.getElementById("title-best-chip"),
       titleBestValue: document.getElementById("title-best-value"),
+      titleAchValue: document.getElementById("title-ach-value"),
       charPicker: document.getElementById("char-picker"),
       btnPlay: document.getElementById("btn-play"),
 
@@ -153,6 +218,8 @@
       goBest: document.getElementById("go-best"),
       goCoins: document.getElementById("go-coins"),
       goDist: document.getElementById("go-dist"),
+      goMaxCombo: document.getElementById("go-max-combo"),
+      goAch: document.getElementById("go-ach"),
       goCharPicker: document.getElementById("go-char-picker"),
       btnRestart: document.getElementById("btn-restart"),
 
@@ -163,12 +230,22 @@
     var cache = {
       mode: null,
       biome: null,
+      weather: null,
       score: null,
       best: null,
       coins: null,
       km: null,
       muted: null,
+      musicMuted: null,
       selectedChar: null,
+      combo: null,
+      fever: null,
+      comboRatio: null,
+      shieldActive: null,
+      magnetRatio: null,
+      slowmoRatio: null,
+      maxCombo: null,
+      achText: null,
       lastMilestoneKey: null,
       lastToastId: null,
       newBestShownForRun: false
@@ -224,6 +301,14 @@
 
           btn.appendChild(thumb);
           btn.appendChild(label);
+
+          if (c.tag) {
+            var tag = document.createElement("span");
+            tag.className = "char-tag";
+            tag.textContent = c.tag;
+            btn.appendChild(tag);
+          }
+
           btn.addEventListener("click", function () {
             unlockAndClick();
             if (typeof cb.onSelectCharacter === "function") {
@@ -313,11 +398,12 @@
       }
       el.toastLayer.appendChild(toast);
 
+      var ttl = k === "achievement" ? 3200 : 2400;
       window.setTimeout(function () {
         if (toast.parentNode === el.toastLayer) {
           el.toastLayer.removeChild(toast);
         }
-      }, 2400);
+      }, ttl);
     }
 
     function sync(snapshot) {
@@ -338,14 +424,46 @@
             : 0;
       var kmText = formatKm(s);
       var biome = resolveBiome(s);
+      var weather = resolveWeather(s);
       var selectedChar = s.selectedCharacter || s.charId || "monk";
       if (selectedChar === "honda_dream") selectedChar = "steav";
+
       var muted =
         s.muted != null
           ? !!s.muted
           : SS.audio && typeof SS.audio.isMuted === "function"
             ? SS.audio.isMuted()
             : false;
+
+      var musicMuted =
+        s.musicMuted != null
+          ? !!s.musicMuted
+          : SS.audio && typeof SS.audio.isMusicMuted === "function"
+            ? SS.audio.isMusicMuted()
+            : false;
+
+      var combo = s.combo != null ? Math.floor(Number(s.combo)) : 0;
+      var fever = !!s.fever || combo >= 5;
+      var comboRatio = s.comboTimerRatio != null ? clamp01(s.comboTimerRatio) : combo >= 2 ? 1 : 0;
+      var maxCombo = s.maxCombo != null ? Math.floor(Number(s.maxCombo)) : combo;
+
+      var shieldActive = !!s.shieldActive;
+      var magnetRatio = s.magnetRatio != null ? clamp01(s.magnetRatio) : 0;
+      var slowmoRatio = s.slowmoRatio != null ? clamp01(s.slowmoRatio) : 0;
+
+      var achCount =
+        s.achievementsCount != null
+          ? Math.floor(Number(s.achievementsCount))
+          : SS.juice && typeof SS.juice.getUnlockedCount === "function"
+            ? SS.juice.getUnlockedCount()
+            : 0;
+      var achTotal =
+        s.achievementsTotal != null
+          ? Math.floor(Number(s.achievementsTotal))
+          : SS.juice && Array.isArray(SS.juice.ACHIEVEMENTS)
+            ? SS.juice.ACHIEVEMENTS.length
+            : 8;
+      var achText = achCount + "/" + achTotal;
 
       if (cache.mode !== mode) {
         cache.mode = mode;
@@ -367,6 +485,13 @@
         cache.biome = biome.id;
         body.dataset.biome = biome.id;
         if (el.hudBiome) el.hudBiome.textContent = biome.label;
+      }
+
+      if (cache.weather !== weather.id) {
+        cache.weather = weather.id;
+        body.dataset.weather = weather.id;
+        if (el.hudWeather) el.hudWeather.textContent = weather.label;
+        if (el.hudWeatherSep) el.hudWeatherSep.hidden = !weather.label;
       }
 
       if (cache.score !== score) {
@@ -398,11 +523,30 @@
         if (el.goDist) el.goDist.textContent = kmText;
       }
 
+      if (cache.achText !== achText) {
+        cache.achText = achText;
+        if (el.titleAchValue) el.titleAchValue.textContent = achText;
+        if (el.goAch) el.goAch.textContent = achText;
+      }
+
+      if (cache.maxCombo !== maxCombo) {
+        cache.maxCombo = maxCombo;
+        if (el.goMaxCombo) el.goMaxCombo.textContent = maxCombo + "x";
+      }
+
       if (cache.muted !== muted) {
         cache.muted = muted;
         if (el.btnMute) {
           el.btnMute.setAttribute("aria-pressed", muted ? "true" : "false");
           el.btnMute.setAttribute("aria-label", muted ? "Unmute sound" : "Mute sound");
+        }
+      }
+
+      if (cache.musicMuted !== musicMuted) {
+        cache.musicMuted = musicMuted;
+        if (el.btnMusic) {
+          el.btnMusic.setAttribute("aria-pressed", musicMuted ? "true" : "false");
+          el.btnMusic.setAttribute("aria-label", musicMuted ? "Unmute music" : "Mute music");
         }
       }
 
@@ -419,6 +563,56 @@
           var isSel = btn.dataset.char === selectedChar;
           btn.classList.toggle("is-selected", isSel);
           btn.setAttribute("aria-pressed", isSel ? "true" : "false");
+        }
+      }
+
+      // Live Combo / FEVER badge
+      var showCombo = mode === "playing" && combo >= 2;
+      if (el.comboBadge) {
+        el.comboBadge.hidden = !showCombo;
+        if (showCombo) {
+          if (cache.combo !== combo || cache.fever !== fever) {
+            cache.combo = combo;
+            cache.fever = fever;
+            el.comboBadge.classList.toggle("is-fever", fever);
+            if (el.comboText) {
+              el.comboText.textContent = formatComboLabel(combo, fever);
+            }
+          }
+          var roundedCombo = Math.round(comboRatio * 100);
+          if (cache.comboRatio !== roundedCombo) {
+            cache.comboRatio = roundedCombo;
+            if (el.comboFill) {
+              el.comboFill.style.transform = "scaleX(" + (roundedCombo / 100).toFixed(2) + ")";
+            }
+          }
+        } else {
+          cache.combo = 0;
+          cache.fever = false;
+        }
+      }
+
+      // Active Power-Up Pills
+      if (cache.shieldActive !== shieldActive) {
+        cache.shieldActive = shieldActive;
+        if (el.puShield) el.puShield.hidden = !shieldActive;
+      }
+
+      var magPct = Math.round(magnetRatio * 100);
+      if (cache.magnetRatio !== magPct) {
+        cache.magnetRatio = magPct;
+        if (el.puMagnet) el.puMagnet.hidden = magPct <= 0;
+        if (el.puMagnetFill && magPct > 0) {
+          el.puMagnetFill.style.transform = "scaleX(" + (magPct / 100).toFixed(2) + ")";
+        }
+      }
+
+      var slowPct = Math.round(slowmoRatio * 100);
+      if (cache.slowmoRatio !== slowPct) {
+        cache.slowmoRatio = slowPct;
+        if (el.puSlowmo) el.puSlowmo.hidden = slowPct <= 0;
+        if (el.puSlowmoFill && slowPct > 0) {
+          el.puSlowmoFill.style.transform = "scaleX(" + (slowPct / 100).toFixed(2) + ")";
         }
       }
 
@@ -558,7 +752,6 @@
                 emitMove(dy > 0 ? "down" : "up");
               }
             } else if (dt < 260) {
-              // Crisp tap hops forward like Crossy Road
               emitMove("up");
             }
           },
@@ -608,6 +801,23 @@
         el.btnResume.addEventListener("click", function () {
           unlockAndClick();
           if (typeof cb.onPauseToggle === "function") cb.onPauseToggle();
+        });
+      }
+
+      if (el.btnMusic) {
+        el.btnMusic.addEventListener("click", function () {
+          if (SS.audio && typeof SS.audio.unlock === "function") {
+            SS.audio.unlock();
+          }
+          if (typeof cb.onMusicToggle === "function") {
+            cb.onMusicToggle();
+          } else if (SS.audio && typeof SS.audio.toggleMusic === "function") {
+            var nowMusicMuted = SS.audio.toggleMusic();
+            sync({ musicMuted: nowMusicMuted });
+          }
+          if (SS.audio && typeof SS.audio.playClick === "function" && !SS.audio.isMuted()) {
+            SS.audio.playClick();
+          }
         });
       }
 

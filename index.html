@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Press+Start+2P&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body data-mode="title" data-biome="phnom_penh">
+<body data-mode="title" data-biome="phnom_penh" data-weather="clear_morning">
   <div id="game-root">
     <!-- Full-viewport live game canvas -->
     <canvas id="game-canvas" aria-label="Steav Street Cambodia Crossy Road canvas"></canvas>
@@ -19,40 +19,106 @@
     <!-- Non-blocking subtle warm framing scrim (keeps traffic crisp & visible) -->
     <div id="canvas-scrim" aria-hidden="true"></div>
 
-    <!-- Floating milestone & celebratory toast layer -->
+    <!-- Floating milestone, achievement & celebratory toast layer -->
     <div id="toast-layer" aria-live="polite" aria-atomic="true"></div>
 
     <!-- Minimal top in-game HUD -->
     <header id="hud" aria-label="Game stats">
-      <div class="hud-group hud-left">
-        <div class="hud-pill hud-score-pill" title="Current score">
-          <span class="hud-score-value" id="hud-score">0</span>
+      <div class="hud-left-stack">
+        <div class="hud-group hud-left">
+          <div class="hud-pill hud-score-pill" title="Current score">
+            <span class="hud-score-value" id="hud-score">0</span>
+          </div>
+          <div class="hud-pill hud-best-pill" title="Best score">
+            <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 4h12v3a6 6 0 0 1-5 5.91V16h3v2H8v-2h3v-3.09A6 6 0 0 1 6 7V4zm-2 1h2v3H4V5zm14 0h2v3h-2V5z" fill="#E6A82E" stroke="#2D221C" stroke-width="1.8" stroke-linejoin="round" />
+            </svg>
+            <span id="hud-best">0</span>
+          </div>
+          <div class="hud-pill hud-coin-pill" title="Merit coins">
+            <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" fill="#F7C957" stroke="#2D221C" stroke-width="2" />
+              <circle cx="12" cy="12" r="5.5" fill="none" stroke="#B87A14" stroke-width="1.6" />
+              <path d="M12 8.2l1.4 2.4 2.4 1.4-2.4 1.4L12 15.8l-1.4-2.4L8.2 12l2.4-1.4L12 8.2z" fill="#2D221C" />
+            </svg>
+            <span id="hud-coins">0</span>
+          </div>
         </div>
-        <div class="hud-pill hud-best-pill" title="Best score">
-          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M6 4h12v3a6 6 0 0 1-5 5.91V16h3v2H8v-2h3v-3.09A6 6 0 0 1 6 7V4zm-2 1h2v3H4V5zm14 0h2v3h-2V5z" fill="#E6A82E" stroke="#2D221C" stroke-width="1.8" stroke-linejoin="round" />
-          </svg>
-          <span id="hud-best">0</span>
-        </div>
-        <div class="hud-pill hud-coin-pill" title="Merit coins">
-          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" fill="#F7C957" stroke="#2D221C" stroke-width="2" />
-            <circle cx="12" cy="12" r="5.5" fill="none" stroke="#B87A14" stroke-width="1.6" />
-            <path d="M12 8.2l1.4 2.4 2.4 1.4-2.4 1.4L12 15.8l-1.4-2.4L8.2 12l2.4-1.4L12 8.2z" fill="#2D221C" />
-          </svg>
-          <span id="hud-coins">0</span>
+
+        <!-- Dynamic Combo / FEVER & Active Power-Up Pills -->
+        <div class="hud-status-row" aria-live="polite">
+          <div class="combo-badge" id="combo-badge" hidden>
+            <span class="combo-text" id="combo-text">x2 NICE!</span>
+            <span class="combo-track" aria-hidden="true">
+              <span class="combo-fill" id="combo-fill"></span>
+            </span>
+          </div>
+
+          <div class="powerup-hud" id="powerup-hud">
+            <div class="pu-pill pu-shield" id="pu-shield" title="Golden Lotus Shield active" hidden>
+              <span class="pu-icon">
+                <img src="assets/sprites/icons/powerup_shield.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
+                <svg viewBox="0 0 24 24" style="display:none" aria-hidden="true">
+                  <path d="M12 3l8 3.5v5.5c0 4.6-3.3 8.1-8 9.5-4.7-1.4-8-4.9-8-9.5V6.5L12 3z" fill="#F7C957" stroke="#2D221C" stroke-width="2" stroke-linejoin="round" />
+                  <circle cx="12" cy="11.5" r="3" fill="#E87EA1" stroke="#2D221C" stroke-width="1.5" />
+                </svg>
+              </span>
+              <span class="pu-label">SHIELD</span>
+            </div>
+
+            <div class="pu-pill pu-magnet" id="pu-magnet" title="Iced Coffee Magnet active" hidden>
+              <span class="pu-icon">
+                <img src="assets/sprites/icons/powerup_magnet.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
+                <svg viewBox="0 0 24 24" style="display:none" aria-hidden="true">
+                  <path d="M6 5v7a6 6 0 0 0 12 0V5h-3.5v7a2.5 2.5 0 0 1-5 0V5H6z" fill="#C94A38" stroke="#2D221C" stroke-width="1.8" stroke-linejoin="round" />
+                  <rect x="6" y="4" width="3.5" height="3" fill="#FBF4E4" stroke="#2D221C" stroke-width="1.2" />
+                  <rect x="14.5" y="4" width="3.5" height="3" fill="#FBF4E4" stroke="#2D221C" stroke-width="1.2" />
+                </svg>
+              </span>
+              <span class="pu-bar-wrap">
+                <span class="pu-label">MAGNET</span>
+                <span class="pu-track"><span class="pu-fill" id="pu-magnet-fill"></span></span>
+              </span>
+            </div>
+
+            <div class="pu-pill pu-slowmo" id="pu-slowmo" title="Temple Bell Slow-Mo active" hidden>
+              <span class="pu-icon">
+                <img src="assets/sprites/icons/powerup_slowmo.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
+                <svg viewBox="0 0 24 24" style="display:none" aria-hidden="true">
+                  <path d="M12 4a6 6 0 0 0-6 6v4l-2 2.5h16L18 14v-4a6 6 0 0 0-6-6z" fill="#E6A82E" stroke="#2D221C" stroke-width="1.8" stroke-linejoin="round" />
+                  <circle cx="12" cy="18.5" r="2" fill="#67A7CF" stroke="#2D221C" stroke-width="1.4" />
+                </svg>
+              </span>
+              <span class="pu-bar-wrap">
+                <span class="pu-label">SLOW-MO</span>
+                <span class="pu-track"><span class="pu-fill" id="pu-slowmo-fill"></span></span>
+              </span>
+            </div>
+          </div>
         </div>
       </div>
 
       <div class="hud-group hud-right">
-        <div class="hud-pill hud-biome-pill" id="hud-biome-pill" title="Distance and district">
+        <div class="hud-pill hud-biome-pill" id="hud-biome-pill" title="Distance, district and weather">
           <span class="biome-dot" aria-hidden="true"></span>
           <span id="hud-km">0.0 km</span>
           <span class="biome-sep" aria-hidden="true">·</span>
           <span id="hud-biome">Phnom Penh</span>
+          <span class="weather-sep" id="hud-weather-sep" aria-hidden="true">·</span>
+          <span class="hud-weather" id="hud-weather">Morning</span>
         </div>
 
-        <button type="button" class="icon-btn" id="btn-mute" aria-label="Mute sound" aria-pressed="false" title="Mute / Unmute (M)">
+        <button type="button" class="icon-btn" id="btn-music" aria-label="Mute music" aria-pressed="false" title="Toggle music">
+          <svg class="icon-music-on" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 17.5a2.5 2.5 0 1 1-2-2.45V6.5l10-2v8.55a2.5 2.5 0 1 1-2-2.45V7.9l-6 1.2v8.4z" fill="#2D221C" />
+          </svg>
+          <svg class="icon-music-off" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 17.5a2.5 2.5 0 1 1-2-2.45V6.5l10-2v8.55a2.5 2.5 0 1 1-2-2.45V7.9l-6 1.2v8.4z" fill="#9E8B7B" />
+            <path d="M4.5 4.5l15 15" stroke="#C94A38" stroke-width="2.6" stroke-linecap="round" />
+          </svg>
+        </button>
+
+        <button type="button" class="icon-btn" id="btn-mute" aria-label="Mute sound" aria-pressed="false" title="Mute / Unmute SFX (M)">
           <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 9.5h4L13 5v14l-5-4.5H4v-5z" fill="#2D221C" />
             <path d="M16.2 8.8a4.5 4.5 0 0 1 0 6.4M18.8 6.2a8.2 8.2 0 0 1 0 11.6" fill="none" stroke="#2D221C" stroke-width="2.3" stroke-linecap="round" />
@@ -91,11 +157,20 @@
           <p class="game-subtitle">Cambodia Crossy Road</p>
         </div>
 
-        <div class="title-best-chip" id="title-best-chip" hidden>
-          <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M6 4h12v3a6 6 0 0 1-5 5.91V16h3v2H8v-2h3v-3.09A6 6 0 0 1 6 7V4z" fill="#E6A82E" stroke="#2D221C" stroke-width="1.8" stroke-linejoin="round" />
-          </svg>
-          <span>Best <strong id="title-best-value">0</strong></span>
+        <div class="title-meta-row">
+          <div class="title-best-chip" id="title-best-chip" hidden>
+            <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 4h12v3a6 6 0 0 1-5 5.91V16h3v2H8v-2h3v-3.09A6 6 0 0 1 6 7V4z" fill="#E6A82E" stroke="#2D221C" stroke-width="1.8" stroke-linejoin="round" />
+            </svg>
+            <span>Best <strong id="title-best-value">0</strong></span>
+          </div>
+
+          <div class="title-ach-chip" id="title-ach-chip" title="Achievements unlocked">
+            <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 2.8l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.7 6.6 19.6l1-6.1-4.4-4.3 6.1-.9L12 2.8z" fill="#F7C957" stroke="#2D221C" stroke-width="1.8" stroke-linejoin="round" />
+            </svg>
+            <span id="title-ach-value">0/8</span>
+          </div>
         </div>
       </div>
 
@@ -109,6 +184,7 @@
                 <span class="char-fallback" aria-hidden="true">M</span>
               </span>
               <span class="char-name">Monk</span>
+              <span class="char-tag">Balanced</span>
             </button>
             <button type="button" class="char-card" data-char="stray_dog" aria-pressed="false">
               <span class="char-thumb">
@@ -116,6 +192,7 @@
                 <span class="char-fallback" aria-hidden="true">D</span>
               </span>
               <span class="char-name">Stray Dog</span>
+              <span class="char-tag">Agile</span>
             </button>
             <button type="button" class="char-card" data-char="steav" aria-pressed="false">
               <span class="char-thumb">
@@ -123,6 +200,7 @@
                 <span class="char-fallback" aria-hidden="true">S</span>
               </span>
               <span class="char-name">Steav</span>
+              <span class="char-tag">Samurai Moto</span>
             </button>
           </div>
         </div>
@@ -205,6 +283,14 @@
             <span class="stat-label">Distance</span>
             <span class="stat-value" id="go-dist">0.0 km</span>
           </div>
+          <div class="stat-box stat-box-compact">
+            <span class="stat-label">Max Combo</span>
+            <span class="stat-value" id="go-max-combo">0x</span>
+          </div>
+          <div class="stat-box stat-box-compact">
+            <span class="stat-label">Trophies</span>
+            <span class="stat-value" id="go-ach">0/8</span>
+          </div>
         </div>
 
         <div class="go-char-strip" id="go-char-picker" role="group" aria-label="Switch traveler"></div>
@@ -245,9 +331,11 @@
     </nav>
   </div>
 
-  <!-- Classic script tags in exact load order -->
+  <!-- Classic script tags in exact V3 load order -->
   <script src="src/config.js"></script>
   <script src="src/audio.js"></script>
+  <script src="src/juice.js"></script>
+  <script src="src/world_fx.js"></script>
   <script src="src/map.js"></script>
   <script src="src/entities.js"></script>
   <script src="src/vehicle_anim.js"></script>

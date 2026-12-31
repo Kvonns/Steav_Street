@@ -137,8 +137,8 @@
     var opts = options || {};
     var playerRow = (typeof player.visualRow === 'number') ? player.visualRow : player.row;
     var playerCol = (typeof player.visualCol === 'number') ? player.visualCol : player.col;
-    var playerHalfW = (typeof opts.playerHalfW === 'number') ? opts.playerHalfW : 0.22;
-    var rowTol = (typeof opts.rowTol === 'number') ? opts.rowTol : 0.34;
+    var playerHalfW = (typeof opts.playerHalfW === 'number') ? opts.playerHalfW : 0.19;
+    var rowTol = (typeof opts.rowTol === 'number') ? opts.rowTol : 0.32;
     var maxJumpZ = (typeof opts.maxJumpZ === 'number') ? opts.maxJumpZ : 0.72;
 
     if ((player.z || 0) > maxJumpZ) return null;
@@ -149,8 +149,8 @@
       if (Math.abs(playerRow - v.row) > rowTol) continue;
 
       var vWidth = v.width || 1.1;
-      var edgeForgive = Math.min(0.14, vWidth * 0.14);
-      var vehHalfW = Math.max(0.28, vWidth * 0.5 - edgeForgive);
+      var edgeForgive = Math.min(0.20, vWidth * 0.18);
+      var vehHalfW = Math.max(0.26, vWidth * 0.5 - edgeForgive);
       var vX = (typeof v.x === 'number') ? v.x : v.col;
 
       if (Math.abs(playerCol - vX) < (playerHalfW + vehHalfW)) {
@@ -225,5 +225,35 @@
     if (typeof prop.blocking === 'boolean') return prop.blocking;
     var def = SS.getPropType ? SS.getPropType(prop.type || prop.spriteKey) : null;
     return def ? Boolean(def.blocking) : false;
+  };
+
+  /**
+   * Power-up pickup factory ('shield' | 'magnet' | 'slowmo').
+   */
+  SS.createPowerup = function (typeKey, row, col, customId) {
+    var table = SS.POWERUP_TYPES || {};
+    var key = table[typeKey] ? typeKey : 'shield';
+    var def = table[key] || {
+      key: key,
+      label: key,
+      shortLabel: key,
+      icon: 'assets/sprites/icons/powerup_' + key + '.png',
+      color: '#FFD15C',
+      duration: 0
+    };
+    return {
+      id: customId || allocId('pw'),
+      type: key,
+      typeKey: key,
+      key: key,
+      label: def.label,
+      shortLabel: def.shortLabel,
+      icon: def.icon,
+      color: def.color,
+      row: row,
+      col: col,
+      collected: false,
+      bobOffset: (nextEntityId * 1.13) % (Math.PI * 2)
+    };
   };
 })(typeof window !== 'undefined' ? window : globalThis);

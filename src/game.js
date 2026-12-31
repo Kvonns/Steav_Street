@@ -35,6 +35,7 @@
     var charKey = keys.selectedCharacter || 'steav_street_character_v1';
     var charId = safeStorageGet(charKey, 'monk');
     var mutedRaw = safeStorageGet(keys.muted || 'steav_street_muted', '0');
+    var musicMutedRaw = safeStorageGet(keys.musicMuted || 'steav_street_music_muted', '0');
 
     if (!isFinite(best) || best < 0) best = 0;
     if (!isFinite(coins) || coins < 0) coins = 0;
@@ -55,7 +56,8 @@
       bestScore: best,
       totalCoins: coins,
       selectedCharacter: charId,
-      muted: mutedRaw === '1' || mutedRaw === 'true'
+      muted: mutedRaw === '1' || mutedRaw === 'true',
+      musicMuted: musicMutedRaw === '1' || musicMutedRaw === 'true'
     };
   }
 
@@ -91,7 +93,26 @@
     vfx: [],
     inputQueue: [],
     muted: persisted.muted,
-    paused: false
+    musicMuted: persisted.musicMuted,
+    paused: false,
+    combo: 0,
+    maxCombo: 0,
+    comboTimer: 0,
+    comboTimerRatio: 0,
+    fever: false,
+    shieldActive: false,
+    shieldInvulnTimer: 0,
+    shieldSaves: 0,
+    magnetTimer: 0,
+    magnetRatio: 0,
+    slowmoTimer: 0,
+    slowmoRatio: 0,
+    powerupsUsed: 0,
+    weather: { id: 'clear_morning', label: 'Morning' },
+    lastWeatherId: 'clear_morning',
+    achievementsCount: 0,
+    achievementsTotal: 8,
+    worldFx: null
   };
 
   var canvas = null;
@@ -144,6 +165,94 @@
     }
   }
 
+  function juiceCall(methodName) {
+    var juice = SS.juice;
+    if (!juice || typeof juice[methodName] !== 'function') return undefined;
+    var args = Array.prototype.slice.call(arguments, 1);
+    try {
+      return juice[methodName].apply(juice, args);
+    } catch (_) {
+      return undefined;
+    }
+  }
+
+  function getFallbackWeather(row) {
+    var cycle = ['clear_morning', 'golden_hour', 'monsoon', 'sunset_festival', 'lantern_night'];
+    var labels = {
+      clear_morning: 'Morning',
+      golden_hour: 'Golden Hour',
+      monsoon: 'Monsoon',
+      sunset_festival: 'Sunset',
+      lantern_night: 'Night'
+    };
+    var idx = Math.floor(Math.max(0, row) / 22) % cycle.length;
+    var id = cycle[idx];
+    return { id: id, label: labels[id] };
+  }
+
+  function syncAchievementCounts() {
+    if (SS.juice) {
+      if (typeof SS.juice.getUnlockedCount === 'function') {
+        state.achievementsCount = SS.juice.getUnlockedCount();
+      }
+      if (typeof SS.juice.getAllAchievements === 'function') {
+        var all = SS.juice.getAllAchievements();
+        if (all && all.length) state.achievementsTotal = all.length;
+      } else if (Array.isArray(SS.juice.ACHIEVEMENTS)) {
+        state.achievementsTotal = SS.juice.ACHIEVEMENTS.length;
+      }
+    }
+  }
+
+  function evaluateAchievementsNow() {
+    if (!SS.juice || typeof SS.juice.evaluateAchievements !== 'function') return;
+    var newly = juiceCall('evaluateAchievements', {
+      score: state.score,
+      maxRow: state.maxRow,
+      combo: state.combo,
+      maxCombo: state.maxCombo,
+      totalCoins: state.totalCoins,
+      shieldSaves: state.shieldSaves,
+      charId: state.selectedCharacter,
+      selectedCharacter: state.selectedCharacter,
+      weatherId: state.weather ? state.weather.id : 'clear_morning',
+      isMonsoon: Boolean(state.weather && state.weather.id === 'monsoon'),
+      powerupsUsed: state.powerupsUsed
+    });
+    syncAchievementCounts();
+    if (newly && newly.length > 0) {
+      for (var i = 0; i < newly.length; i++) {
+        var ach = newly[i];
+        audioCall('playAchievement');
+        juiceCall('punchZoom', 0.032);
+        showToast((ach.icon ? ach.icon + ' ' : '') + ach.title + '!', 'achievement');
+      }
+      syncUi();
+    }
+  }
+
+  function updateWeatherSync() {
+    var w = null;
+    if (state.worldFx && typeof state.worldFx.getWeather === 'function') {
+      try { w = state.worldFx.getWeather(state.cameraRow, state.time); } catch (_) { w = null; }
+    } else if (SS.worldFx && typeof SS.worldFx.getWeather === 'function') {
+      try { w = SS.worldFx.getWeather(state.cameraRow, state.time); } catch (_) { w = null; }
+    }
+    if (!w) w = getFallbackWeather(state.cameraRow);
+
+    var nextId = w.id || 'clear_morning';
+    var nextLabel = w.label || 'Morning';
+    state.weather = { id: nextId, label: nextLabel };
+
+    if (nextId !== state.lastWeatherId) {
+      state.lastWeatherId = nextId;
+      audioCall('setWeather', nextId);
+      if (state.mode === 'playing') {
+        evaluateAchievementsNow();
+      }
+    }
+  }
+
   function buildSnapshot() {
     var biome = SS.getBiome(state.biomeId);
     var charDef = SS.getCharacter(state.selectedCharacter);
@@ -153,6 +262,9 @@
     var muted = (SS.audio && typeof SS.audio.isMuted === 'function')
       ? Boolean(SS.audio.isMuted())
       : state.muted;
+    var musicMuted = (SS.audio && typeof SS.audio.isMusicMuted === 'function')
+      ? Boolean(SS.audio.isMusicMuted())
+      : state.musicMuted;
 
     return {
       mode: state.mode,
@@ -176,7 +288,19 @@
       culpritSprite: deathInfo.culpritSprite,
       idleRatio: player.idleRatio || 0,
       muted: muted,
-      paused: state.mode === 'paused'
+      musicMuted: musicMuted,
+      paused: state.mode === 'paused',
+      combo: state.combo,
+      comboTimerRatio: state.comboTimerRatio,
+      maxCombo: state.maxCombo,
+      fever: state.fever,
+      shieldActive: state.shieldActive,
+      magnetRatio: state.magnetRatio,
+      slowmoRatio: state.slowmoRatio,
+      powerupsUsed: state.powerupsUsed,
+      weather: state.weather,
+      achievementsCount: state.achievementsCount,
+      achievementsTotal: state.achievementsTotal
     };
   }
 
@@ -231,6 +355,27 @@
     state.mode = targetMode;
     state.paused = false;
 
+    // Reset V3 combo, power-ups, transient juice & worldFx
+    state.combo = 0;
+    state.maxCombo = 0;
+    state.comboTimer = 0;
+    state.comboTimerRatio = 0;
+    state.fever = false;
+    state.shieldActive = false;
+    state.shieldInvulnTimer = 0;
+    state.shieldSaves = 0;
+    state.magnetTimer = 0;
+    state.magnetRatio = 0;
+    state.slowmoTimer = 0;
+    state.slowmoRatio = 0;
+    state.powerupsUsed = 0;
+    juiceCall('resetTransient');
+    if (state.worldFx && typeof state.worldFx.reset === 'function') {
+      try { state.worldFx.reset(); } catch (_) { /* ignore */ }
+    }
+    syncAchievementCounts();
+    updateWeatherSync();
+
     // Pre-generate visible rows ahead
     state.map.getRow(startRow + (cfg.VIEW_ROWS_AHEAD || 18));
     syncUi();
@@ -250,6 +395,8 @@
         state.lastMilestoneKm = km;
         state.km = km;
         audioCall('playMilestone');
+        juiceCall('triggerHitStop', 0.04);
+        juiceCall('punchZoom', 0.04);
         emitVfx('milestone', rowIdx, state.player.col, {
           text: km + ' km!',
           color: SS.PALETTE.goldBright
@@ -257,16 +404,18 @@
         showToast(km + ' km — ' + state.biomeName + '!', 'milestone');
       }
     }
+    evaluateAchievementsNow();
   }
 
   function collectCoinsAt(rowObj, col) {
     if (!rowObj || !rowObj.coins || rowObj.coins.length === 0) return;
+    var feverMult = state.fever ? 2 : 1;
     for (var i = 0; i < rowObj.coins.length; i++) {
       var coin = rowObj.coins[i];
       if (!coin || coin.collected) continue;
-      if (Math.abs(coin.col - col) <= 0.56) {
+      if (Math.abs(coin.col - col) <= 0.6) {
         coin.collected = true;
-        var val = coin.value || 1;
+        var val = (coin.value || 1) * feverMult;
         state.runCoins += val;
         state.coins = state.runCoins;
         state.totalCoins += val;
@@ -274,9 +423,92 @@
         audioCall('playCoin');
         emitVfx('coin', rowObj.index, coin.col, {
           text: '+' + val,
-          color: SS.PALETTE.goldBright
+          color: state.fever ? '#FFE066' : SS.PALETTE.goldBright
         });
+        evaluateAchievementsNow();
         syncUi();
+      }
+    }
+  }
+
+  function collectPowerupsAt(rowObj, col) {
+    if (!rowObj || !rowObj.powerups || rowObj.powerups.length === 0) return;
+    for (var i = 0; i < rowObj.powerups.length; i++) {
+      var pw = rowObj.powerups[i];
+      if (!pw || pw.collected) continue;
+      if (Math.abs(pw.col - col) <= 0.65) {
+        pw.collected = true;
+        state.powerupsUsed++;
+        var pType = pw.type || pw.typeKey || pw.key;
+
+        if (pType === 'shield') {
+          state.shieldActive = true;
+          audioCall('playShieldPickup');
+          juiceCall('punchZoom', 0.032);
+          juiceCall('triggerFlash', '#FFF6D6', 0.22, 0.2);
+          emitVfx('coin', rowObj.index, pw.col, { text: 'SHIELD!', color: '#FFD15C' });
+          showToast('Golden Lotus Shield!', 'powerup');
+        } else if (pType === 'magnet') {
+          var magDur = cfg.MAGNET_DURATION_SEC || 8.0;
+          state.magnetTimer = magDur;
+          state.magnetRatio = 1.0;
+          audioCall('playMagnet');
+          juiceCall('punchZoom', 0.025);
+          emitVfx('coin', rowObj.index, pw.col, { text: 'MAGNET!', color: '#E57A96' });
+          showToast('Iced Coffee Magnet!', 'powerup');
+        } else if (pType === 'slowmo') {
+          var slDur = cfg.SLOWMO_DURATION_SEC || 5.5;
+          state.slowmoTimer = slDur;
+          state.slowmoRatio = 1.0;
+          audioCall('playSlowMo', true);
+          juiceCall('punchZoom', 0.028);
+          juiceCall('triggerFlash', '#4E9AB5', 0.16, 0.24);
+          emitVfx('coin', rowObj.index, pw.col, { text: 'SLOW-MO!', color: '#8AE2FF' });
+          showToast('Temple Bell Slow-Mo!', 'powerup');
+        }
+        evaluateAchievementsNow();
+        syncUi();
+      }
+    }
+  }
+
+  function applyMagnetPull(dt) {
+    if (state.magnetTimer <= 0 || !state.player) return;
+    var player = state.player;
+    var radius = cfg.MAGNET_RADIUS_TILES || 3.5;
+    var pRow = player.visualRow;
+    var pCol = player.visualCol;
+    var minR = Math.max(0, Math.floor(pRow - radius));
+    var maxR = Math.ceil(pRow + radius);
+    var feverMult = state.fever ? 2 : 1;
+
+    for (var r = minR; r <= maxR; r++) {
+      var rowObj = state.map.getRow(r);
+      if (!rowObj || !rowObj.coins || rowObj.coins.length === 0) continue;
+      for (var i = 0; i < rowObj.coins.length; i++) {
+        var coin = rowObj.coins[i];
+        if (!coin || coin.collected) continue;
+        var dr = pRow - r;
+        var dc = pCol - coin.col;
+        var dist = Math.sqrt(dr * dr + dc * dc);
+        if (dist <= radius) {
+          coin.col += dc * Math.min(1, dt * 8.5);
+          if (dist <= 0.65 || (Math.abs(pCol - coin.col) <= 0.45 && Math.abs(dr) <= 1.2)) {
+            coin.collected = true;
+            var val = (coin.value || 1) * feverMult;
+            state.runCoins += val;
+            state.coins = state.runCoins;
+            state.totalCoins += val;
+            safeStorageSet(cfg.STORAGE_KEYS.totalCoins, state.totalCoins);
+            audioCall('playCoin');
+            emitVfx('coin', r, coin.col, {
+              text: '+' + val,
+              color: state.fever ? '#FFE066' : SS.PALETTE.goldBright
+            });
+            evaluateAchievementsNow();
+            syncUi();
+          }
+        }
       }
     }
   }
@@ -308,12 +540,18 @@
     if (reasonKey === 'water') {
       state.shake = 0.55;
       audioCall('playSplash');
+      juiceCall('triggerHitStop', 0.065);
+      juiceCall('addShake', 0.55, 0, 1);
+      juiceCall('triggerFlash', '#4E9AB5', 0.34, 0.25);
       emitVfx('splash', player.visualRow, player.visualCol, {
         color: SS.PALETTE.canalBlue
       });
     } else {
       state.shake = 1.0;
       audioCall('playCrash');
+      juiceCall('triggerHitStop', 0.085);
+      juiceCall('addShake', 1.0, 0, 1);
+      juiceCall('triggerFlash', '#FF6B57', 0.36, 0.25);
       emitVfx('crash', player.visualRow, player.visualCol, {
         color: SS.PALETTE.vermilion,
         text: 'BONK!'
@@ -321,6 +559,7 @@
     }
 
     audioCall('setAmbient', false);
+    audioCall('setMusicIntensity', 0);
     syncUi();
   }
 
@@ -422,8 +661,9 @@
       player.idleTime = Math.max(0, player.idleTime - 0.35);
     }
 
-    // Coin pickup check
+    // Coin & power-up pickup checks
     collectCoinsAt(currentRow, player.col);
+    collectPowerupsAt(currentRow, player.col);
 
     // Water landing check
     if (currentRow.type === 'water') {
@@ -455,6 +695,7 @@
     var wrapMin = cfg.WORLD_MIN_COL || -3.4;
     var wrapMax = cfg.WORLD_MAX_COL || 13.4;
     var wrapSpan = wrapMax - wrapMin;
+    var slowmoMult = (state.slowmoTimer > 0) ? (cfg.SLOWMO_SCALE || 0.58) : 1.0;
 
     // Ensure rows ahead exist
     state.map.getRow(maxRow);
@@ -464,26 +705,24 @@
       if (!rowObj) continue;
 
       if (rowObj.vehicles && rowObj.vehicles.length > 0) {
-        // Shared per-lane wave modulation keeps traffic cadence organic WITHOUT causing overlaps
-        var laneSeed = rowObj.index * 0.91;
         for (var i = 0; i < rowObj.vehicles.length; i++) {
           var v = rowObj.vehicles[i];
           var prof = VEHICLE_MOTION_PROFILES[v.typeKey] || VEHICLE_MOTION_PROFILES.tuktuk;
           var baseSpd = (typeof v.baseSpeed === 'number' && v.baseSpeed > 0) ? v.baseSpeed : v.speed;
           v.baseSpeed = baseSpd;
 
-          // Smooth steady glide along the street (tires planted, constant cruise speed)
-          var curSpd = baseSpd;
+          // STRICT smooth flat glide: constant cruise speed scaled cleanly by slow-mo, zero bounce/pitch
+          var curSpd = baseSpd * slowmoMult;
           v.currentSpeed = curSpd;
-          v.speedRatio = 1.0;
+          v.speedRatio = slowmoMult;
 
           v.x += v.dir * curSpd * dt;
           v.col = v.x;
 
           // Continuous smooth animation phases synced to exact distance traveled
           v.wheelPhase = (v.wheelPhase || 0) + Math.abs(curSpd) * dt * 4.8;
-          v.animPhase = (v.animPhase || 0) + dt * prof.suspFreq;
-          v.rattlePhase = (v.rattlePhase || 0) + dt * (12 + curSpd * 3);
+          v.animPhase = (v.animPhase || 0) + dt * prof.suspFreq * slowmoMult;
+          v.rattlePhase = (v.rattlePhase || 0) + dt * (10 + curSpd * 2.5);
 
           // Grounded glide: zero vertical bounce or chassis pitch lifting wheels off the road
           v.suspensionY = 0;
@@ -553,8 +792,42 @@
     if (state.nearMissCooldown > 0) state.nearMissCooldown -= dt;
     if (state.hornCooldown > 0) state.hornCooldown -= dt;
 
+    // Power-up & combo timers
+    if (state.shieldInvulnTimer > 0) {
+      state.shieldInvulnTimer = Math.max(0, state.shieldInvulnTimer - dt);
+    }
+    if (state.magnetTimer > 0) {
+      state.magnetTimer = Math.max(0, state.magnetTimer - dt);
+      state.magnetRatio = state.magnetTimer / (cfg.MAGNET_DURATION_SEC || 8.0);
+    } else {
+      state.magnetRatio = 0;
+    }
+    if (state.slowmoTimer > 0) {
+      state.slowmoTimer = Math.max(0, state.slowmoTimer - dt);
+      state.slowmoRatio = state.slowmoTimer / (cfg.SLOWMO_DURATION_SEC || 5.5);
+      if (state.slowmoTimer === 0) {
+        audioCall('playSlowMo', false);
+      }
+    } else {
+      state.slowmoRatio = 0;
+    }
+    if (state.combo > 0) {
+      state.comboTimer = Math.max(0, state.comboTimer - dt);
+      state.comboTimerRatio = state.comboTimer / (cfg.COMBO_DECAY_SEC || 3.4);
+      if (state.comboTimer === 0) {
+        state.combo = 0;
+        if (state.fever) {
+          state.fever = false;
+          audioCall('setMusicIntensity', 1);
+        }
+      }
+    } else {
+      state.comboTimerRatio = 0;
+    }
+
     // 1. Update traffic & rafts
     updateMovingRows(dt);
+    applyMagnetPull(dt);
 
     // 2. Smooth player squash recovery
     player.squash += (1 - player.squash) * Math.min(1, dt * 15);
@@ -572,8 +845,10 @@
         player.visualCol = player.fromCol + (player.toCol - player.fromCol) * eased;
         player.z = Math.sin(p * Math.PI) * (cfg.HOP_HEIGHT || 0.48);
 
-        // Grab coins smoothly while hopping through
-        collectCoinsAt(state.map.getRow(Math.round(player.visualRow)), player.visualCol);
+        // Grab coins & power-ups smoothly while hopping through
+        var midRow = state.map.getRow(Math.round(player.visualRow));
+        collectCoinsAt(midRow, player.visualCol);
+        collectPowerupsAt(midRow, player.visualCol);
       }
     } else {
       // Carry player with raft if standing on water
@@ -624,8 +899,30 @@
 
     var hit = SS.checkVehicleCollision(player, nearbyVehicles);
     if (hit) {
-      triggerGameOver(hit.isSweeper ? 'swept' : hit.reasonKey);
-      return;
+      if (state.shieldInvulnTimer > 0) {
+        // Still invulnerable from recent Golden Lotus Shield save
+      } else if (state.shieldActive) {
+        state.shieldActive = false;
+        state.shieldInvulnTimer = cfg.SHIELD_INVULN_SEC || 1.3;
+        state.shieldSaves++;
+        state.shake = 0.65;
+        hit.honkFlash = 1.0;
+        audioCall('playShieldBreak');
+        juiceCall('triggerHitStop', 0.085);
+        juiceCall('punchZoom', 0.05);
+        juiceCall('addShake', 0.65, hit.dir, 0);
+        juiceCall('triggerFlash', '#FFF6D6', 0.45, 0.24);
+        emitVfx('milestone', player.visualRow, player.visualCol, {
+          text: 'SAVED!',
+          color: '#FFF6D6'
+        });
+        showToast('Lotus Shield saved you!', 'powerup');
+        evaluateAchievementsNow();
+        syncUi();
+      } else {
+        triggerGameOver(hit.isSweeper ? 'swept' : hit.reasonKey);
+        return;
+      }
     }
 
     if (state.nearMissCooldown <= 0) {
@@ -633,15 +930,52 @@
       if (closeVeh) {
         closeVeh.honkFlash = 1.0;
         state.nearMissCooldown = cfg.NEAR_MISS_COOLDOWN || 0.6;
-        emitVfx('nearmiss', player.visualRow, player.visualCol, {
-          text: 'CLOSE!',
-          color: SS.PALETTE.goldBright
-        });
+
+        // Increment near-miss combo & bonus Merit Coins
+        state.combo++;
+        if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+        state.comboTimer = cfg.COMBO_DECAY_SEC || 3.4;
+        state.comboTimerRatio = 1.0;
+
+        if (state.combo >= 2) {
+          var bonus = state.fever ? 2 : 1;
+          state.runCoins += bonus;
+          state.coins = state.runCoins;
+          state.totalCoins += bonus;
+          safeStorageSet(cfg.STORAGE_KEYS.totalCoins, state.totalCoins);
+        }
+
+        var comboStyle = (SS.juice && typeof SS.juice.getComboStyle === 'function')
+          ? SS.juice.getComboStyle(state.combo)
+          : { color: SS.PALETTE.goldBright };
+
+        if (!state.fever && state.combo >= (cfg.FEVER_COMBO || 5)) {
+          state.fever = true;
+          audioCall('playFeverStart');
+          audioCall('setMusicIntensity', 2);
+          juiceCall('punchZoom', 0.045);
+          juiceCall('triggerFlash', '#FFE066', 0.24, 0.35);
+          emitVfx('milestone', player.visualRow, player.visualCol, {
+            text: 'FEVER x' + state.combo + '!',
+            color: '#FFD15C'
+          });
+          showToast('FEVER x' + state.combo + '! 2x COINS!', 'fever');
+        } else {
+          emitVfx('nearmiss', player.visualRow, player.visualCol, {
+            text: state.combo >= 2 ? ('x' + state.combo + ' CLOSE!') : 'CLOSE!',
+            color: comboStyle.color || SS.PALETTE.goldBright
+          });
+          audioCall('playCombo', state.combo);
+        }
+
         audioCall('playNearMiss');
         if (state.hornCooldown <= 0) {
           state.hornCooldown = cfg.HORN_MIN_INTERVAL || 1.8;
+          audioCall('playHonkFlash', closeVeh.hornKind);
           audioCall('playHorn', closeVeh.hornKind);
         }
+        evaluateAchievementsNow();
+        syncUi();
       }
     }
 
@@ -707,6 +1041,7 @@
       updateMovingRows(dt * 0.65);
     }
 
+    updateWeatherSync();
     pruneStaleVfx();
   }
 
@@ -717,8 +1052,14 @@
     var dt = Math.min(cfg.MAX_DT || 0.05, Math.max(0, rawDt));
 
     if (state.mode !== 'paused') {
+      var hs = (SS.juice && typeof SS.juice.stepHitStop === 'function')
+        ? juiceCall('stepHitStop', dt)
+        : null;
+      var simDt = (hs && typeof hs.simDt === 'number') ? hs.simDt : dt;
+      juiceCall('update', dt);
+
       var fixed = cfg.FIXED_STEP || (1 / 60);
-      accumulator += dt;
+      accumulator += simDt;
       while (accumulator >= fixed) {
         stepSimulation(fixed);
         accumulator -= fixed;
@@ -846,6 +1187,17 @@
       } else if (state.muted) {
         audioCall('setMuted', true);
       }
+      if (SS.audio && typeof SS.audio.isMusicMuted === 'function') {
+        state.musicMuted = Boolean(SS.audio.isMusicMuted());
+      }
+      if (SS.worldFx && typeof SS.worldFx.createWorldFx === 'function' && !state.worldFx) {
+        try {
+          state.worldFx = SS.worldFx.createWorldFx({
+            onThunder: function () { audioCall('playThunder'); }
+          });
+        } catch (_) { state.worldFx = null; }
+      }
+      syncAchievementCounts();
 
       if (typeof SS.createUI === 'function') {
         ui = SS.createUI({
@@ -854,6 +1206,7 @@
           onPauseToggle: function () { api.togglePause(); },
           onSelectCharacter: function (charId) { api.selectCharacter(charId); },
           onMuteToggle: function () { api.toggleMute(); },
+          onMusicToggle: function () { api.toggleMusic(); },
           onMove: function (dir) { api.move(dir); }
         });
         if (ui && typeof ui.bindTouchControls === 'function') {
@@ -877,6 +1230,7 @@
       audioCall('playClick');
       resetWorld('playing');
       audioCall('setAmbient', true);
+      audioCall('setMusicIntensity', 1);
       syncUi();
     },
 
@@ -885,6 +1239,7 @@
       audioCall('playClick');
       resetWorld('playing');
       audioCall('setAmbient', true);
+      audioCall('setMusicIntensity', 1);
       syncUi();
     },
 
@@ -982,6 +1337,28 @@
       return state.muted;
     },
 
+    toggleMusic: function () {
+      audioCall('unlock');
+      var res = audioCall('toggleMusic');
+      state.musicMuted = (typeof res === 'boolean') ? res : !state.musicMuted;
+      safeStorageSet(cfg.STORAGE_KEYS.musicMuted || 'steav_street_music_muted', state.musicMuted ? '1' : '0');
+      syncUi();
+      return state.musicMuted;
+    },
+
+    setMusicMuted: function (muted) {
+      var want = Boolean(muted);
+      if (SS.audio && typeof SS.audio.setMusicMuted === 'function') {
+        audioCall('setMusicMuted', want);
+        state.musicMuted = want;
+      } else {
+        state.musicMuted = want;
+      }
+      safeStorageSet(cfg.STORAGE_KEYS.musicMuted || 'steav_street_music_muted', want ? '1' : '0');
+      syncUi();
+      return state.musicMuted;
+    },
+
     getState: function () {
       return state;
     },
@@ -1022,6 +1399,18 @@
       rowCount: state.rows ? state.rows.length : 0,
       vfxCount: state.vfx.length,
       muted: muted,
+      musicMuted: state.musicMuted,
+      combo: state.combo,
+      comboTimerRatio: state.comboTimerRatio,
+      maxCombo: state.maxCombo,
+      fever: state.fever,
+      shieldActive: state.shieldActive,
+      magnetRatio: state.magnetRatio,
+      slowmoRatio: state.slowmoRatio,
+      powerupsUsed: state.powerupsUsed,
+      weather: state.weather,
+      achievementsCount: state.achievementsCount,
+      achievementsTotal: state.achievementsTotal,
       rafRunning: Boolean(rafId)
     };
   };

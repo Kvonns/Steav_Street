@@ -292,6 +292,43 @@
     var lastTime = 0;
     var animTime = 0;
     var drawListPool = [];
+    var worldFx = null;
+    var lastMode = null;
+    var lastRunTime = 0;
+    var currentWeather = {
+      id: 'clear_morning',
+      label: 'Morning',
+      rainIntensity: 0,
+      duskFactor: 0,
+      lanternAlpha: 0,
+      festivalAlpha: 0,
+      lightningAlpha: 0,
+      tintR: 255,
+      tintG: 244,
+      tintB: 222,
+      tintA: 0.03
+    };
+
+    function getWorldFx() {
+      if (!worldFx && SS.worldFx && typeof SS.worldFx.createWorldFx === 'function') {
+        try {
+          worldFx = SS.worldFx.createWorldFx({
+            onThunder: function () {
+              if (SS.audio && typeof SS.audio.playThunder === 'function') {
+                try { SS.audio.playThunder(); } catch (_) { /* ignore */ }
+              }
+            }
+          });
+        } catch (_) {
+          worldFx = null;
+        }
+      }
+      return worldFx;
+    }
+
+    function getJuice() {
+      return (SS.juice && typeof SS.juice.getZoom === 'function') ? SS.juice : null;
+    }
 
     function configureCrispness() {
       ctx.imageSmoothingEnabled = true;
@@ -393,7 +430,7 @@
     function loadSprites(manifestUrl) {
       var url = manifestUrl || 'assets/sprites/manifest.json';
 
-      // Kick off vehicle rigs + animated sprite sheet loading in parallel (never fails loadSprites).
+      // Kick off vehicle rigs, animated sprite sheets, and power-up icons in parallel (never fails loadSprites).
       var animTasks = [];
       if (SS.vehicleAnim) {
         if (typeof SS.vehicleAnim.loadRigs === 'function') {
@@ -402,6 +439,18 @@
         if (typeof SS.vehicleAnim.loadAnimManifest === 'function') {
           animTasks.push(Promise.resolve(SS.vehicleAnim.loadAnimManifest('assets/sprites/anim/anim_manifest.json')).catch(function () { return null; }));
         }
+      }
+      var iconKeys = ['shield', 'magnet', 'slowmo'];
+      for (var ic = 0; ic < iconKeys.length; ic++) {
+        var ik = 'powerup_' + iconKeys[ic];
+        animTasks.push(
+          loadSingleSprite(ik, {
+            src: 'assets/sprites/icons/' + ik + '.png',
+            anchorX: 0.5,
+            anchorY: 0.5,
+            facing: 'left'
+          }).catch(function () { return false; })
+        );
       }
 
       function withAnimTasks(mainPromise) {
@@ -822,9 +871,34 @@
         ctx.fillRect(leftX, yTop + h - 1.5, fullW, 1.5);
       }
 
-      // Fast lane directional chevron strip near outer spawn edges
+      // Fast lane / Blitz warning chevron strip
       var spd = Math.abs(row.speed || 0);
-      if (spd >= 2.8) {
+      var isBlitz = Boolean(row.isBlitzLane || row.blitz);
+      if (isBlitz) {
+        var bDir = row.direction || 1;
+        var bPulse = 0.45 + 0.45 * Math.sin(animTime * 9 + rowIdx);
+        // Subtle glowing shoulder danger tint along blitz lane edges
+        ctx.fillStyle = 'rgba(201, 74, 56, ' + (0.12 + bPulse * 0.14).toFixed(2) + ')';
+        ctx.fillRect(leftX, yTop + 1, fullW, 7);
+        ctx.fillRect(leftX, yTop + h - 8, fullW, 7);
+
+        // Bold scrolling amber-vermilion chevrons spanning playable corridor
+        var bStep = 76;
+        var bShift = ((animTime * 54 * bDir) % bStep + bStep) % bStep;
+        var bStart = Math.floor(leftX / bStep) * bStep - bStep;
+        var bArrowY = yTop + h * 0.5;
+        ctx.fillStyle = 'rgba(255, 198, 72, ' + (0.28 + bPulse * 0.34).toFixed(2) + ')';
+        for (var bax = bStart; bax < leftX + fullW + bStep; bax += bStep) {
+          var acx = bax + bShift;
+          ctx.beginPath();
+          ctx.moveTo(acx - 7 * bDir, bArrowY - 11);
+          ctx.lineTo(acx + 7 * bDir, bArrowY);
+          ctx.lineTo(acx - 7 * bDir, bArrowY + 11);
+          ctx.lineTo(acx - 1 * bDir, bArrowY);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (spd >= 2.8) {
         var dir = row.direction || 1;
         var pulse = 0.25 + 0.25 * Math.sin(animTime * 5 + rowIdx);
         ctx.fillStyle = spd >= 3.8
@@ -845,6 +919,16 @@
           ctx.closePath();
           ctx.fill();
         }
+      }
+
+      // Subtle wet asphalt specular sheen during Cambodian monsoon rain
+      var rainI = currentWeather && currentWeather.rainIntensity ? currentWeather.rainIntensity : 0;
+      if (rainI > 0.2) {
+        var sheenA = clamp((rainI - 0.2) * 0.24, 0, 0.2);
+        ctx.fillStyle = 'rgba(176, 220, 240, ' + sheenA.toFixed(3) + ')';
+        ctx.fillRect(leftX, yTop + 6, fullW, 5);
+        ctx.fillStyle = 'rgba(120, 178, 210, ' + (sheenA * 0.7).toFixed(3) + ')';
+        ctx.fillRect(leftX, yTop + h * 0.46, fullW, 8);
       }
 
       // Subtle dashed border markers separating playable lane from sidewalks (cols 0 and 10)
@@ -1513,6 +1597,211 @@
       ctx.restore();
     }
 
+    // --- Power-Up Pickup Renderer (shield, magnet, slowmo) ---
+    function drawPowerup(pu, yCenter, pal) {
+      var kind = pu.type || pu.kind || 'shield';
+      var x = colToWorldX(pu.col);
+      var phase = animTime * 3.8 + (pu.col || 0) * 1.1;
+      var bob = Math.sin(phase) * 5.2;
+      var pulse = 0.5 + 0.5 * Math.sin(phase * 1.6);
+
+      var glowColor = kind === 'slowmo'
+        ? 'rgba(92, 210, 232, ' + (0.26 + pulse * 0.16).toFixed(2) + ')'
+        : kind === 'magnet'
+          ? 'rgba(228, 106, 82, ' + (0.26 + pulse * 0.16).toFixed(2) + ')'
+          : 'rgba(248, 212, 99, ' + (0.30 + pulse * 0.18).toFixed(2) + ')';
+
+      // Ground halo ring + contact shadow
+      ctx.fillStyle = glowColor;
+      ctx.beginPath();
+      ctx.ellipse(x, yCenter + 2, 21 + pulse * 3, 11 + pulse * 1.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = kind === 'slowmo' ? '#7CE4F5' : kind === 'magnet' ? '#F27D65' : '#FFD15C';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(x, yCenter + 2, 16 + pulse * 4, 8.5 + pulse * 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      drawEllipseShadow(x, yCenter + 3, 11, 5.2, 0.24);
+
+      var iconSprite = sprites['powerup_' + kind];
+      ctx.save();
+      ctx.translate(x, yCenter - 19 + bob);
+      var hoverScale = 1 + Math.sin(phase * 1.3) * 0.06;
+      ctx.scale(hoverScale, hoverScale);
+
+      // Soft radial aura behind icon
+      ctx.fillStyle = glowColor;
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (iconSprite && iconSprite.img) {
+        ctx.drawImage(iconSprite.img, -20, -20, 40, 40);
+      } else if (kind === 'shield') {
+        // Golden Angkor Lotus Shield fallback
+        ctx.fillStyle = pal.gold;
+        ctx.strokeStyle = pal.ink;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(0, -15);
+        ctx.lineTo(13, -9);
+        ctx.lineTo(11, 5);
+        ctx.lineTo(0, 15);
+        ctx.lineTo(-11, 5);
+        ctx.lineTo(-13, -9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = pal.lotusPink;
+        ctx.beginPath();
+        ctx.arc(0, -1, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FFF9DF';
+        ctx.beginPath();
+        ctx.arc(-2, -3, 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (kind === 'magnet') {
+        // Vermilion & Blue horseshoe magnet fallback
+        ctx.lineWidth = 7.5;
+        ctx.lineCap = 'butt';
+        ctx.strokeStyle = pal.ink;
+        ctx.beginPath();
+        ctx.arc(0, -1, 10.5, Math.PI, 0, true);
+        ctx.stroke();
+
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = pal.vermilion;
+        ctx.beginPath();
+        ctx.arc(0, -1, 10.5, Math.PI, Math.PI * 0.5, true);
+        ctx.stroke();
+        ctx.strokeStyle = '#3E7CA6';
+        ctx.beginPath();
+        ctx.arc(0, -1, 10.5, Math.PI * 0.5, 0, true);
+        ctx.stroke();
+
+        ctx.fillStyle = pal.cream;
+        ctx.strokeStyle = pal.ink;
+        ctx.lineWidth = 1.8;
+        ctx.fillRect(-13, -7, 6, 7);
+        ctx.strokeRect(-13, -7, 6, 7);
+        ctx.fillRect(7, -7, 6, 7);
+        ctx.strokeRect(7, -7, 6, 7);
+      } else {
+        // Golden Temple Bell Slow-Mo fallback
+        ctx.fillStyle = pal.gold;
+        ctx.strokeStyle = pal.ink;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(-11, 8);
+        ctx.quadraticCurveTo(-10, -11, 0, -12);
+        ctx.quadraticCurveTo(10, -11, 11, 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#6CE1F2';
+        ctx.beginPath();
+        ctx.arc(0, 10, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // --- Active Player Power-Up & Fever Auras ---
+    // Pass layer='under' for ground rings (fever, magnet, slowmo) or 'over' for the translucent shield bubble.
+    function drawPlayerAuras(x, groundY, bodyY, state, pl, pal, phase, layer) {
+      if (pl && pl.dead) return;
+      var drawUnder = !layer || layer === 'under';
+      var drawOver = !layer || layer === 'over';
+      var shieldOn = Boolean(state.shieldActive || (pl && pl.shieldActive));
+      var magnetRatio = clamp(state.magnetRatio || 0, 0, 1);
+      var slowmoRatio = clamp(state.slowmoRatio || 0, 0, 1);
+      var feverOn = Boolean(state.fever || (state.combo || 0) >= 5);
+
+      if (drawUnder && feverOn) {
+        var fp = 0.5 + 0.5 * Math.sin(animTime * 11);
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 196, 56, ' + (0.20 + fp * 0.14).toFixed(2) + ')';
+        ctx.beginPath();
+        ctx.ellipse(x, groundY + 1, 34 + fp * 8, 16 + fp * 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(228, 106, 82, ' + (0.55 + fp * 0.35).toFixed(2) + ')';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(x, groundY + 1, 29 + fp * 6, 13 + fp * 3, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (drawUnder && magnetRatio > 0) {
+        ctx.save();
+        for (var mw = 0; mw < 2; mw++) {
+          var mt = ((animTime * 1.6 + mw * 0.5) % 1);
+          ctx.globalAlpha = (1 - mt) * 0.55 * (0.4 + magnetRatio * 0.6);
+          ctx.strokeStyle = '#FFD15C';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.ellipse(x, groundY + 2, 18 + mt * 48, 9 + mt * 24, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      if (drawUnder && slowmoRatio > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(108, 225, 242, ' + (0.45 + 0.25 * Math.sin(animTime * 6)).toFixed(2) + ')';
+        ctx.lineWidth = 2.6;
+        if (typeof ctx.setLineDash === 'function') {
+          ctx.setLineDash([8, 6]);
+        }
+        ctx.beginPath();
+        ctx.ellipse(x, groundY + 2, 31, 15, animTime * 0.8 * 0.08, 0, Math.PI * 2);
+        ctx.stroke();
+        if (typeof ctx.setLineDash === 'function') {
+          ctx.setLineDash([]);
+        }
+        ctx.restore();
+      }
+
+      if (drawOver && shieldOn) {
+        var sp = 0.5 + 0.5 * Math.sin(animTime * 5.2);
+        var bY = (bodyY != null ? bodyY : groundY) - 34;
+        ctx.save();
+        // Soft golden lotus bubble wrapping cleanly over the player
+        ctx.fillStyle = 'rgba(255, 226, 128, ' + (0.14 + sp * 0.08).toFixed(2) + ')';
+        ctx.strokeStyle = 'rgba(255, 214, 92, ' + (0.76 + sp * 0.22).toFixed(2) + ')';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(x, bY, 34, 42, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Glossy top-left rim highlight arc
+        ctx.strokeStyle = 'rgba(255, 250, 232, 0.78)';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(x - 10, bY - 12, 16, Math.PI * 1.05, Math.PI * 1.55);
+        ctx.stroke();
+
+        // 4 orbiting mini lotus petals
+        for (var lp = 0; lp < 4; lp++) {
+          var ang = animTime * 2.8 + (lp * Math.PI * 2) / 4;
+          var pxOrb = x + Math.cos(ang) * 35;
+          var pyOrb = bY + Math.sin(ang) * 14;
+          ctx.fillStyle = lp % 2 === 0 ? pal.lotusLight : pal.goldBright;
+          ctx.beginPath();
+          ctx.ellipse(pxOrb, pyOrb, 5, 3, ang, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      void phase;
+    }
+
     // --- Pick Prop Sprite Key (alternates palm_tree_tall / palm_tree_short) ---
     function resolvePropSpriteKey(prop, rowIdx) {
       var type = prop.spriteKey || prop.type || 'barrier_cone';
@@ -1556,19 +1845,67 @@
       updateEffects(dt);
 
       var cameraRow = typeof state.cameraRow === 'number' ? state.cameraRow : 0;
-      var atmos = computeAtmosphere(cameraRow);
+
+      // Step worldFx dynamic weather / lanterns / rain / egrets
+      var fx = getWorldFx();
+      if (fx) {
+        if (lastMode && state.mode !== lastMode && (state.mode === 'playing' || state.mode === 'title') && (state.runTime || 0) < 0.05) {
+          if (typeof fx.reset === 'function') fx.reset();
+        } else if ((state.runTime || 0) < lastRunTime - 0.5) {
+          if (typeof fx.reset === 'function') fx.reset();
+        }
+        if (typeof fx.update === 'function') {
+          fx.update(dt, state);
+        }
+      }
+      lastMode = state.mode;
+      lastRunTime = state.runTime || 0;
+
+      var fallbackAtmos = computeAtmosphere(cameraRow);
+      var weather = (fx && typeof fx.getWeather === 'function') ? fx.getWeather(cameraRow, animTime) : null;
+      if (weather && typeof weather === 'object') {
+        currentWeather = weather;
+      } else {
+        currentWeather = {
+          id: fallbackAtmos.dusk > 0.5 ? 'lantern_night' : fallbackAtmos.warm > 0.5 ? 'golden_hour' : 'clear_morning',
+          label: fallbackAtmos.dusk > 0.5 ? 'Dusk' : fallbackAtmos.warm > 0.5 ? 'Golden Hour' : 'Morning',
+          rainIntensity: 0,
+          duskFactor: fallbackAtmos.dusk,
+          lanternAlpha: fallbackAtmos.dusk > 0.4 ? fallbackAtmos.dusk * 0.7 : 0,
+          festivalAlpha: 0,
+          lightningAlpha: 0,
+          tintR: fallbackAtmos.r,
+          tintG: fallbackAtmos.g,
+          tintB: fallbackAtmos.b,
+          tintA: fallbackAtmos.a
+        };
+      }
+
+      var atmos = {
+        r: currentWeather.tintR != null ? currentWeather.tintR : fallbackAtmos.r,
+        g: currentWeather.tintG != null ? currentWeather.tintG : fallbackAtmos.g,
+        b: currentWeather.tintB != null ? currentWeather.tintB : fallbackAtmos.b,
+        a: currentWeather.tintA != null ? currentWeather.tintA : fallbackAtmos.a,
+        dusk: currentWeather.duskFactor != null ? currentWeather.duskFactor : fallbackAtmos.dusk,
+        warm: fallbackAtmos.warm
+      };
+
+      // Camera zoom punch from SS.juice (clamped gently so playfield stays readable)
+      var juice = getJuice();
+      var zoomPunch = juice ? clamp(juice.getZoom() || 1, 0.94, 1.12) : 1;
+      var effScale = scale * zoomPunch;
 
       // Compute visible world range covering 100% of canvas height & width
-      var halfVisWorldW = (viewW * 0.5) / scale + cfg.TILE_W * 2.5;
+      var halfVisWorldW = (viewW * 0.5) / effScale + cfg.TILE_W * 2.5;
       var leftWorldX = -halfVisWorldW;
       var fullWorldW = halfVisWorldW * 2;
 
-      var topWorldY = -originY / scale - cfg.TILE_H * 2.5;
-      var botWorldY = (viewH - originY) / scale + cfg.TILE_H * 2.5;
+      var topWorldY = -originY / effScale - cfg.TILE_H * 2.5;
+      var botWorldY = (viewH - originY) / effScale + cfg.TILE_H * 2.5;
       var minVisRow = Math.max(0, Math.floor(cameraRow - botWorldY / cfg.TILE_H) - 1);
       var maxVisRow = Math.ceil(cameraRow - topWorldY / cfg.TILE_H) + 3;
 
-      // Subtle screen shake (external + internal crash kick)
+      // Screen shake (external + internal crash kick + directional SS.juice shake)
       var shakePower = Math.max(state.shake || 0, internalShake);
       var shakeX = 0;
       var shakeY = 0;
@@ -1577,16 +1914,49 @@
         shakeX = (Math.random() - 0.5) * 2 * mag;
         shakeY = (Math.random() - 0.5) * 2 * mag;
       }
+      if (juice && typeof juice.getShakeOffset === 'function') {
+        var jShake = juice.getShakeOffset();
+        if (jShake) {
+          shakeX += jShake.x || 0;
+          shakeY += jShake.y || 0;
+        }
+      }
+
+      // Build shared view object for worldFx
+      var fxView = {
+        width: viewW,
+        height: viewH,
+        leftX: leftWorldX,
+        rightX: leftWorldX + fullWorldW,
+        fullW: fullWorldW,
+        topY: topWorldY,
+        botY: botWorldY,
+        scale: effScale,
+        originX: originX,
+        originY: originY,
+        cameraRow: cameraRow,
+        minRow: minVisRow,
+        maxRow: maxVisRow,
+        minVisRow: minVisRow,
+        maxVisRow: maxVisRow,
+        cols: cfg.COLS,
+        tileW: cfg.TILE_W,
+        tileH: cfg.TILE_H,
+        time: animTime,
+        weather: currentWeather,
+        colToWorldX: colToWorldX,
+        rowToWorldY: function (rowIndex) { return rowToWorldY(rowIndex, cameraRow); }
+      };
 
       // Reset transform & paint base warm background (for row < 0 edge if visible)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = pal.grassDark;
       ctx.fillRect(0, 0, viewW, viewH);
 
-      // Enter camera world transform
+      // Enter camera world transform with smooth zoom punch around viewport center
       ctx.save();
       ctx.translate(originX + shakeX, originY + shakeY);
-      ctx.scale(scale, scale);
+      ctx.scale(effScale, effScale);
 
       var player = state.player || null;
       var playerRow = player ? (player.visualRow != null ? player.visualRow : player.row) : -99;
@@ -1609,20 +1979,21 @@
         }
         var pDir = typeof p.dir === 'number' ? p.dir : -1;
         var isExhaust = p.kind === 'exhaust';
+        var isSpray = p.kind === 'spray';
         particles.push({
-          kind: isExhaust ? 'puff' : (p.kind || 'puff'),
-          row: pRow + (isExhaust ? 0.02 : 0.05),
+          kind: (isExhaust || isSpray) ? 'puff' : (p.kind || 'puff'),
+          row: pRow + (isExhaust ? 0.02 : isSpray ? 0.01 : 0.05),
           col: pCol,
-          z: pZ,
+          z: isSpray ? Math.min(pZ, 0.14) : pZ,
           vr: typeof p.vy === 'number' ? (-p.vy / cfg.TILE_H) * 0.12 : 0,
-          vc: typeof p.vx === 'number' ? (p.vx / cfg.TILE_W) * 0.85 : (-pDir * 0.45),
-          vz: isExhaust ? 0.52 + Math.random() * 0.25 : 0.35 + Math.random() * 0.35,
-          gravity: isExhaust ? -0.15 : 1.1,
-          r: p.r || (isExhaust ? 4.5 : 4.0),
-          color: p.color || (isExhaust ? 'rgba(232, 224, 210, 0.72)' : '#EBD8B5'),
+          vc: typeof p.vx === 'number' ? (p.vx / cfg.TILE_W) * 0.85 : (-pDir * (isSpray ? 0.65 : 0.45)),
+          vz: isSpray ? (0.48 + Math.random() * 0.34) : isExhaust ? (0.52 + Math.random() * 0.25) : (0.35 + Math.random() * 0.35),
+          gravity: isSpray ? 2.4 : isExhaust ? -0.15 : 1.1,
+          r: p.r || (isSpray ? 3.2 : isExhaust ? 4.5 : 4.0),
+          color: p.color || (isSpray ? 'rgba(196, 232, 248, 0.72)' : isExhaust ? 'rgba(232, 224, 210, 0.72)' : '#EBD8B5'),
           outline: false,
           life: 0,
-          maxLife: p.life || (isExhaust ? 0.46 : 0.36)
+          maxLife: p.life || (isSpray ? 0.30 : isExhaust ? 0.46 : 0.36)
         });
       };
 
@@ -1664,7 +2035,12 @@
         }
       }
 
-      // 2. Draw floor decals: rafts, water ripple rings, ground contact shadows & coins
+      // 1b. World FX ground-level layer (monsoon puddles, ripples, gliding egret shadows)
+      if (fx && typeof fx.drawUnder === 'function') {
+        fx.drawUnder(ctx, fxView, state);
+      }
+
+      // 2. Draw floor decals: rafts, water ripple rings, ground contact shadows, coins & power-ups
       drawListPool.length = 0;
 
       for (var r2 = maxVisRow; r2 >= minVisRow; r2--) {
@@ -1735,12 +2111,16 @@
               var vLy = -vSz.h * vAy;
 
               // Diagonal under-chassis soft shadow connecting front & rear tire contact points
+              var tcList = (Array.isArray(vRig.tireContacts) && vRig.tireContacts.length >= vRig.wheels.length)
+                ? vRig.tireContacts
+                : null;
               var w0 = vRig.wheels[0];
               var wN = vRig.wheels[vRig.wheels.length - 1];
-              var x0 = vx + (vLx + w0.cx * vSz.w) * vFlip;
-              var y0 = vy + vLy + (w0.cy + w0.ry * 0.72) * vSz.h;
-              var xN = vx + (vLx + wN.cx * vSz.w) * vFlip;
-              var yN = vy + vLy + (wN.cy + wN.ry * 0.72) * vSz.h;
+              var x0 = vx + (vLx + (tcList ? tcList[0].x : w0.cx) * vSz.w) * vFlip;
+              var y0 = vy + vLy + (tcList ? tcList[0].y : (w0.cy + w0.ry * 0.72)) * vSz.h;
+              var lastTcIdx = vRig.wheels.length - 1;
+              var xN = vx + (vLx + (tcList ? tcList[lastTcIdx].x : wN.cx) * vSz.w) * vFlip;
+              var yN = vy + vLy + (tcList ? tcList[lastTcIdx].y : (wN.cy + wN.ry * 0.72)) * vSz.h;
 
               ctx.save();
               ctx.strokeStyle = 'rgba(45, 34, 28, 0.24)';
@@ -1752,11 +2132,12 @@
               ctx.stroke();
               ctx.restore();
 
-              // Crisp dark contact oval flush right beneath each tire
+              // Crisp dark contact oval flush right beneath each tire's exact contact pixel
               for (var wi = 0; wi < vRig.wheels.length; wi++) {
                 var wh = vRig.wheels[wi];
-                var wxPos = vx + (vLx + wh.cx * vSz.w) * vFlip;
-                var wyPos = vy + vLy + (wh.cy + wh.ry * 0.80) * vSz.h;
+                var tc = tcList ? tcList[wi] : null;
+                var wxPos = vx + (vLx + (tc ? tc.x : wh.cx) * vSz.w) * vFlip;
+                var wyPos = vy + vLy + (tc ? tc.y : (wh.cy + wh.ry * 0.80)) * vSz.h;
                 drawEllipseShadow(wxPos, wyPos, Math.max(7, wh.rx * vSz.w * 1.15), Math.max(3.2, wh.ry * vSz.h * 0.34), 0.38);
               }
             } else {
@@ -1802,6 +2183,16 @@
             var coin = row2.coins[c];
             if (!coin || coin.collected) continue;
             drawCoin(coin, yCenter + 4, pal);
+          }
+        }
+
+        // Power-up pickups (shield, magnet, slowmo)
+        var rowPowerups = row2.powerups || (row2.powerUp ? [row2.powerUp] : row2.pickup ? [row2.pickup] : null);
+        if (Array.isArray(rowPowerups)) {
+          for (var pui = 0; pui < rowPowerups.length; pui++) {
+            var pu = rowPowerups[pui];
+            if (!pu || pu.collected) continue;
+            drawPowerup(pu, yCenter + 4, pal);
           }
         }
       }
@@ -1864,6 +2255,17 @@
             drawDuskGlow(item.x, item.y - 46, 52, 255, 198, 92, atmos.dusk * 0.38 * flicker);
           }
 
+          // WorldFX prop atmospheric accents (incense wisps, food cart steam, palm pollen)
+          if (fx && typeof fx.drawPropFx === 'function') {
+            fx.drawPropFx(ctx, pSpriteKey, item.x, item.y, animTime, atmos.dusk);
+          }
+
+          // Milestone golden halo glow around kilometer stones (> 0 km)
+          if (pSpriteKey === 'km_stone' && item.row && item.row.milestoneKm != null && item.row.milestoneKm > 0) {
+            var mGlow = 0.18 + 0.10 * Math.sin(animTime * 3.2 + item.row.index);
+            drawDuskGlow(item.x, item.y - 34, 44, 255, 212, 92, mGlow);
+          }
+
           // Crisp milestone sign text right above roadside km_stone
           if (pSpriteKey === 'km_stone' && item.row && item.row.milestoneKm != null) {
             drawMilestoneBadge(item.x, item.y, item.row.milestoneKm, pal);
@@ -1886,6 +2288,9 @@
               drawH: vehSize.h,
               time: animTime,
               duskFactor: atmos.dusk,
+              rainIntensity: currentWeather.rainIntensity || 0,
+              fever: Boolean(state.fever || (state.combo || 0) >= 5),
+              slowmo: (state.slowmoRatio || 0) > 0,
               isMoving: state.mode !== 'paused',
               emitParticle: animEmitParticle
             });
@@ -1955,6 +2360,9 @@
           var plSprite = sprites[plSpriteKey];
           var plSize = (plSprite && plSprite.img) ? computeSpriteDrawSize(plSprite, plSpecKey, cfg) : { w: cfg.TILE_W * 1.1, h: cfg.TILE_H * 1.5 };
 
+          // Active player ground auras (Fever flame, Magnet waves, Slow-Mo ring) drawn beneath sprite
+          drawPlayerAuras(item.x, item.y + pZ, item.y + plOffsetY, state, pl, pal, animTime, 'under');
+
           var drewPl = drawSpriteImage(plSpriteKey, plSpecKey, item.x, item.y + plOffsetY, plFacing, cfg, {
             scaleX: sx,
             scaleY: sy,
@@ -1968,6 +2376,9 @@
             drawFallbackEntity(plSpriteKey, 0, 0, plFacing, cfg, pal);
             ctx.restore();
           }
+
+          // Translucent Golden Lotus Shield bubble hugging cleanly OVER the player
+          drawPlayerAuras(item.x, item.y + pZ, item.y + plOffsetY, state, pl, pal, animTime, 'over');
 
           // Character motion flair (Steav wheelie sparks/katana slash, Monk saffron glow, Dog wag/dust)
           if (vAnim && typeof vAnim.drawPlayerExtras === 'function' && !pl.dead) {
@@ -2099,6 +2510,16 @@
       vig.addColorStop(1, 'rgba(45, 34, 28, ' + (0.14 + atmos.dusk * 0.12).toFixed(3) + ')');
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, viewW, viewH);
+
+      // 6b. WorldFX foreground atmospheric layer (rain, sky lanterns, fireflies, petals, bunting, egrets)
+      if (fx && typeof fx.drawOver === 'function') {
+        fx.drawOver(ctx, fxView, state);
+      }
+
+      // 6c. Screen flash overlay from SS.juice (shield-save / crash / fever!)
+      if (juice && typeof juice.drawFlash === 'function') {
+        juice.drawFlash(ctx, viewW, viewH);
+      }
 
       // 7. Pulsing red idle-timeout edge warning when player stalls (> 0.65)
       if (state.mode === 'playing' && player && !player.dead && (player.idleRatio || 0) > 0.65) {
