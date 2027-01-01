@@ -113,6 +113,7 @@
     getRow: null,
     vfx: [],
     inputQueue: [],
+    lastHopEndTime: 0,
     muted: persisted.muted,
     musicMuted: persisted.musicMuted,
     paused: false,
@@ -558,6 +559,7 @@
     state.deathInfo = { text: '', culpritSprite: null, reason: null };
     state.vfx = [];
     state.inputQueue = [];
+    state.lastHopEndTime = state.time;
     state.mode = targetMode;
     state.paused = false;
 
@@ -895,10 +897,27 @@
         player.ridingRaftId = raft.id;
       } else {
         triggerGameOver('water');
+        return;
       }
     } else {
       player.onRaft = false;
       player.ridingRaftId = null;
+    }
+
+    // Consume next buffered directional input immediately on the exact landing frame
+    state.lastHopEndTime = state.time;
+    consumeBufferedInput();
+  }
+
+  function consumeBufferedInput() {
+    var player = state.player;
+    if (!player || player.dead || player.hopping) return;
+    var win = Math.max(0.30, cfg.BUFFER_WINDOW || 0.30);
+    while (!player.hopping && state.inputQueue.length > 0 && !player.dead) {
+      var nextInput = state.inputQueue.shift();
+      var refTime = Math.max(nextInput.time, state.lastHopEndTime || 0);
+      if (state.time - refTime > win) continue;
+      tryExecuteHop(nextInput.dir);
     }
   }
 
@@ -1097,11 +1116,7 @@
       }
 
       // Consume buffered directional input immediately on landing
-      while (!player.hopping && state.inputQueue.length > 0 && !player.dead) {
-        var nextInput = state.inputQueue.shift();
-        if (state.time - nextInput.time > (cfg.BUFFER_WINDOW || 0.24)) continue;
-        tryExecuteHop(nextInput.dir);
-      }
+      consumeBufferedInput();
     }
 
     if (player.dead) return;
@@ -1560,12 +1575,14 @@
       if (state.mode === 'playing') {
         state.mode = 'paused';
         state.paused = true;
+        state.inputQueue = [];
         audioCall('playClick');
         audioCall('setAmbient', false);
         syncUi();
       } else if (state.mode === 'paused') {
         state.mode = 'playing';
         state.paused = false;
+        state.inputQueue = [];
         lastFrameMs = 0;
         audioCall('playClick');
         audioCall('setAmbient', true);
@@ -1591,8 +1608,9 @@
         return tryExecuteHop(dir);
       }
 
-      // Buffer directional input while mid-hop
-      if (state.inputQueue.length < (cfg.BUFFER_MAX || 2)) {
+      // Buffer up to 3 deliberate directional inputs while mid-hop (keyboard-precise)
+      var bufMax = Math.max(3, cfg.BUFFER_MAX || 3);
+      if (state.inputQueue.length < bufMax) {
         state.inputQueue.push({ dir: dir, time: state.time });
       } else {
         state.inputQueue[state.inputQueue.length - 1] = { dir: dir, time: state.time };

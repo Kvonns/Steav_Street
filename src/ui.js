@@ -871,38 +871,63 @@
       }
     }
 
-    function spawnSwipeFx(clientX, clientY, dir, isTap) {
+    function spawnTapFx(clientX, clientY) {
       var host = el.gameRoot || body;
-      if (!host || typeof document.createElement !== "function") return;
+      if (!host || typeof document === "undefined" || typeof document.createElement !== "function") return;
+      if (typeof host.appendChild !== "function") return;
       var fx = document.createElement("div");
-      fx.className = "swipe-fx swipe-fx-" + (isTap ? "tap" : dir);
-      fx.setAttribute("aria-hidden", "true");
-      fx.style.left = Math.round(clientX) + "px";
-      fx.style.top = Math.round(clientY) + "px";
+      fx.className = "tap-fx";
+      if (typeof fx.setAttribute === "function") fx.setAttribute("aria-hidden", "true");
+      if (fx.style) {
+        fx.style.left = Math.round(clientX) + "px";
+        fx.style.top = Math.round(clientY) + "px";
+      }
+      host.appendChild(fx);
+      if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+        window.setTimeout(function () {
+          if (fx.parentNode === host && typeof host.removeChild === "function") {
+            host.removeChild(fx);
+          }
+        }, 240);
+      }
+    }
+
+    function spawnSwipeFx(clientX, clientY, dir) {
+      var host = el.gameRoot || body;
+      if (!host || typeof document === "undefined" || typeof document.createElement !== "function") return;
+      if (typeof host.appendChild !== "function") return;
+      var fx = document.createElement("div");
+      fx.className = "swipe-fx swipe-fx-" + dir;
+      if (typeof fx.setAttribute === "function") fx.setAttribute("aria-hidden", "true");
+      if (fx.style) {
+        fx.style.left = Math.round(clientX) + "px";
+        fx.style.top = Math.round(clientY) + "px";
+      }
 
       var rot = 0;
       if (dir === "right") rot = 90;
       else if (dir === "down") rot = 180;
       else if (dir === "left") rot = -90;
 
-      fx.innerHTML = isTap
-        ? '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="#F7C957" stroke="#2D221C" stroke-width="2.2"/></svg>'
-        : '<svg viewBox="0 0 24 24" style="transform:rotate(' +
-          rot +
-          'deg)"><path d="M12 5l7 9h-4.5v5h-5v-5H5l7-9z" fill="#F7C957" stroke="#2D221C" stroke-width="2" stroke-linejoin="round"/></svg>';
+      fx.innerHTML =
+        '<svg viewBox="0 0 24 24" style="transform:rotate(' +
+        rot +
+        'deg)"><path d="M12 5l7 9h-4.5v5h-5v-5H5l7-9z" fill="#F7C957" stroke="#2D221C" stroke-width="2" stroke-linejoin="round"/></svg>';
 
       host.appendChild(fx);
-      window.setTimeout(function () {
-        if (fx.parentNode === host) {
-          host.removeChild(fx);
-        }
-      }, 300);
+      if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+        window.setTimeout(function () {
+          if (fx.parentNode === host && typeof host.removeChild === "function") {
+            host.removeChild(fx);
+          }
+        }, 260);
+      }
     }
 
     function triggerHaptic(ms) {
       try {
         if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-          navigator.vibrate(ms || 10);
+          navigator.vibrate(ms || 8);
         }
       } catch (_) {
         // Ignore unsupported or blocked haptics
@@ -910,42 +935,50 @@
     }
 
     function isModalBlockingSwipe() {
-      if (body.dataset.mode !== "playing") return true;
+      if (!body || !body.dataset || body.dataset.mode !== "playing") return true;
       if (nickState.open) return true;
       if (el.overlayNickname && !el.overlayNickname.hidden) return true;
       if (el.overlayLeaderboard && !el.overlayLeaderboard.hidden) return true;
       return false;
     }
 
-    function resolveSwipeDir(dx, dy) {
+    function isInteractiveTarget(target) {
+      if (!target || typeof target.closest !== "function") return false;
+      return !!target.closest("button, input, textarea, select, [role='dialog'], .overlay");
+    }
+
+    function resolveSwipeDir(dx, dy, dist) {
       var absX = Math.abs(dx);
       var absY = Math.abs(dy);
-      if (absX > absY * 1.15) return dx > 0 ? "right" : "left";
-      if (absY > absX * 1.15) return dy > 0 ? "down" : "up";
-      if (absX >= absY) return dx > 0 ? "right" : "left";
-      return dy > 0 ? "down" : "up";
+      var AXIS_RATIO = 1.18;
+      var CLEAR_OVERRIDE_DIST = 42;
+      if (absX >= absY * AXIS_RATIO) return dx > 0 ? "right" : "left";
+      if (absY >= absX * AXIS_RATIO) return dy > 0 ? "down" : "up";
+      if (dist >= CLEAR_OVERRIDE_DIST) {
+        return absX >= absY ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
+      }
+      return null;
     }
 
     function bindTouchControls() {
       if (touchBound) return;
       touchBound = true;
 
-      if (!canvas) return;
+      if (!canvas || typeof canvas.addEventListener !== "function") return;
 
-      var SWIPE_THRESHOLD = 18;
-      var TAP_MAX_DIST = 14;
-      var TAP_MAX_MS = 280;
+      var SWIPE_THRESHOLD = 26;
+      var TAP_MAX_DIST = 18;
+      var TAP_MAX_MS = 450;
 
-      var anchorX = 0;
-      var anchorY = 0;
       var startX = 0;
       var startY = 0;
       var startAt = 0;
       var maxDist = 0;
-      var didSwipe = false;
+      var gestureFired = false;
       var activeTouchId = null;
 
       function findTouch(list, id) {
+        if (!list) return null;
         for (var i = 0; i < list.length; i++) {
           if (list[i].identifier === id) return list[i];
         }
@@ -955,16 +988,18 @@
       canvas.addEventListener(
         "touchstart",
         function (e) {
-          if (e.touches.length !== 1) return;
+          if (!e || !e.touches) return;
+          // Strictly ignore secondary fingers while primary finger is active
+          if (activeTouchId !== null || e.touches.length !== 1) return;
+          if (isModalBlockingSwipe() || isInteractiveTarget(e.target)) return;
+
           var t = e.touches[0];
           activeTouchId = t.identifier;
-          anchorX = t.clientX;
-          anchorY = t.clientY;
           startX = t.clientX;
           startY = t.clientY;
           startAt = Date.now();
           maxDist = 0;
-          didSwipe = false;
+          gestureFired = false;
           if (SS.audio && typeof SS.audio.unlock === "function") {
             SS.audio.unlock();
           }
@@ -976,24 +1011,27 @@
         "touchmove",
         function (e) {
           if (isModalBlockingSwipe()) return;
-          e.preventDefault();
-          if (activeTouchId === null) return;
+          if (e && typeof e.preventDefault === "function") {
+            e.preventDefault();
+          }
+          if (activeTouchId === null || gestureFired) return;
           var t = findTouch(e.touches, activeTouchId);
           if (!t) return;
 
-          var totalDist = Math.hypot(t.clientX - startX, t.clientY - startY);
-          if (totalDist > maxDist) maxDist = totalDist;
+          var dx = t.clientX - startX;
+          var dy = t.clientY - startY;
+          var dist = Math.hypot(dx, dy);
+          if (dist > maxDist) maxDist = dist;
 
-          var dx = t.clientX - anchorX;
-          var dy = t.clientY - anchorY;
-          if (Math.abs(dx) >= SWIPE_THRESHOLD || Math.abs(dy) >= SWIPE_THRESHOLD) {
-            var dir = resolveSwipeDir(dx, dy);
-            didSwipe = true;
-            anchorX = t.clientX;
-            anchorY = t.clientY;
-            spawnSwipeFx(t.clientX, t.clientY, dir, false);
-            triggerHaptic(10);
-            emitMove(dir);
+          if (dist >= SWIPE_THRESHOLD) {
+            var dir = resolveSwipeDir(dx, dy, dist);
+            if (dir) {
+              // Latch: EXACTLY 1 move per gesture until finger lift!
+              gestureFired = true;
+              spawnSwipeFx(t.clientX, t.clientY, dir);
+              triggerHaptic(8);
+              emitMove(dir);
+            }
           }
         },
         { passive: false }
@@ -1003,14 +1041,35 @@
         "touchend",
         function (e) {
           if (activeTouchId === null) return;
-          var matched = findTouch(e.changedTouches, activeTouchId);
-          activeTouchId = null;
-          if (!matched || isModalBlockingSwipe()) return;
+          var matched = findTouch(e && e.changedTouches, activeTouchId);
+          if (!matched) return;
 
+          activeTouchId = null;
+          var alreadyFired = gestureFired;
+          gestureFired = false;
+
+          if (alreadyFired || isModalBlockingSwipe()) return;
+
+          var dx = matched.clientX - startX;
+          var dy = matched.clientY - startY;
+          var endDist = Math.hypot(dx, dy);
+          var peakDist = Math.max(maxDist, endDist);
           var dt = Date.now() - startAt;
-          if (!didSwipe && maxDist < TAP_MAX_DIST && dt < TAP_MAX_MS) {
-            spawnSwipeFx(matched.clientX, matched.clientY, "up", true);
+
+          if (peakDist >= SWIPE_THRESHOLD) {
+            // Fast flick lifted before touchmove crossed axis threshold
+            var absX = Math.abs(dx);
+            var absY = Math.abs(dy);
+            var dir =
+              resolveSwipeDir(dx, dy, Math.max(endDist, 42)) ||
+              (absX >= absY ? (dx >= 0 ? "right" : "left") : (dy >= 0 ? "down" : "up"));
+            spawnSwipeFx(matched.clientX, matched.clientY, dir);
             triggerHaptic(8);
+            emitMove(dir);
+          } else if (peakDist < TAP_MAX_DIST && dt < TAP_MAX_MS) {
+            // Clean single tap = EXACTLY 1 forward hop
+            spawnTapFx(matched.clientX, matched.clientY);
+            triggerHaptic(6);
             emitMove("up");
           }
         },
@@ -1019,9 +1078,12 @@
 
       canvas.addEventListener(
         "touchcancel",
-        function () {
-          activeTouchId = null;
-          didSwipe = false;
+        function (e) {
+          if (activeTouchId === null) return;
+          if (!e || !e.changedTouches || findTouch(e.changedTouches, activeTouchId)) {
+            activeTouchId = null;
+            gestureFired = false;
+          }
         },
         { passive: true }
       );
