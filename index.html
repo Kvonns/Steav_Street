@@ -108,6 +108,12 @@
           <span class="hud-weather" id="hud-weather">Morning</span>
         </div>
 
+        <button type="button" class="icon-btn" id="btn-leaderboard" aria-label="Open leaderboard" title="Leaderboard">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 13h4v7H5v-7zm5-8h4v15h-4V5zm5 5h4v10h-4V10z" fill="#E6A82E" stroke="#2D221C" stroke-width="1.8" stroke-linejoin="round" />
+          </svg>
+        </button>
+
         <button type="button" class="icon-btn" id="btn-music" aria-label="Mute music" aria-pressed="false" title="Toggle music">
           <svg class="icon-music-on" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M10 17.5a2.5 2.5 0 1 1-2-2.45V6.5l10-2v8.55a2.5 2.5 0 1 1-2-2.45V7.9l-6 1.2v8.4z" fill="#2D221C" />
@@ -157,6 +163,12 @@
           <p class="game-subtitle">Cambodia Crossy Road</p>
         </div>
 
+        <div class="welcome-chip" id="welcome-chip" hidden>
+          <span class="welcome-dot" aria-hidden="true"></span>
+          <span class="welcome-text" id="welcome-text">Welcome back!</span>
+          <button type="button" class="welcome-edit-btn" id="btn-edit-nickname" aria-label="Edit nickname" title="Edit nickname">Edit</button>
+        </div>
+
         <div class="title-meta-row">
           <div class="title-best-chip" id="title-best-chip" hidden>
             <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -171,6 +183,13 @@
             </svg>
             <span id="title-ach-value">0/8</span>
           </div>
+
+          <button type="button" class="title-lb-chip" id="btn-title-leaderboard" title="View Top Travelers">
+            <svg class="hud-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 13h4v7H5v-7zm5-8h4v15h-4V5zm5 5h4v10h-4V10z" fill="#E6A82E" stroke="#2D221C" stroke-width="1.8" stroke-linejoin="round" />
+            </svg>
+            <span>Top Scores</span>
+          </button>
         </div>
       </div>
 
@@ -213,11 +232,12 @@
         </button>
 
         <div class="key-hint">
-          <span class="hint-chip">Arrow Keys</span>
-          <span class="hint-dot" aria-hidden="true">/</span>
-          <span class="hint-chip">WASD</span>
-          <span class="hint-dot" aria-hidden="true">/</span>
-          <span class="hint-chip">Swipe</span>
+          <span class="hint-chip hint-desktop">Arrow Keys</span>
+          <span class="hint-dot hint-desktop" aria-hidden="true">/</span>
+          <span class="hint-chip hint-desktop">WASD</span>
+          <span class="hint-dot hint-desktop" aria-hidden="true">/</span>
+          <span class="hint-chip hint-desktop">Swipe</span>
+          <span class="hint-chip hint-mobile">Swipe / Tap to hop</span>
         </div>
       </div>
     </section>
@@ -293,6 +313,17 @@
           </div>
         </div>
 
+        <div class="go-breakdown" id="go-breakdown" hidden></div>
+
+        <div class="go-save-status" id="go-save-status" aria-live="polite">
+          <span class="go-save-dot" aria-hidden="true"></span>
+          <span class="go-save-text" id="go-save-text">Ready to record scores</span>
+          <div class="go-save-actions">
+            <button type="button" class="mini-pill-btn" id="btn-go-retry" hidden>Retry</button>
+            <button type="button" class="mini-pill-btn" id="btn-go-rename">Rename</button>
+          </div>
+        </div>
+
         <div class="go-char-strip" id="go-char-picker" role="group" aria-label="Switch traveler"></div>
 
         <div class="modal-actions">
@@ -300,38 +331,68 @@
             <span>PLAY AGAIN</span>
             <span class="btn-key-sub">Space / Enter</span>
           </button>
+          <button type="button" class="btn-chunky btn-cream btn-sm" id="btn-go-leaderboard" title="View Leaderboard">TOP</button>
         </div>
       </div>
     </section>
 
-    <!-- Mobile / Touch D-Pad -->
-    <nav id="touch-controls" aria-label="Movement controls">
-      <div class="dpad">
-        <button type="button" class="dpad-btn dpad-up" data-dir="up" aria-label="Hop forward">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 6l7 9H5l7-9z" fill="#2D221C" stroke="#2D221C" stroke-width="1.5" stroke-linejoin="round" />
+    <!-- Pre-Play / Edit Nickname Modal Overlay -->
+    <section id="overlay-nickname" class="overlay overlay-dim" aria-label="Player nickname" aria-modal="true" role="dialog" hidden>
+      <div class="modal-card nickname-card">
+        <div class="khmer-trim" aria-hidden="true"></div>
+        <div class="nick-ornament" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="44" height="44">
+            <circle cx="24" cy="24" r="20" fill="#F7C957" stroke="#2D221C" stroke-width="3" />
+            <path d="M24 12l4 7.5 8 1.2-5.8 5.6 1.4 8L24 30.5l-7.6 3.8 1.4-8L12 20.7l8-1.2L24 12z" fill="#C94A38" stroke="#2D221C" stroke-width="2" stroke-linejoin="round" />
           </svg>
-        </button>
-        <button type="button" class="dpad-btn dpad-left" data-dir="left" aria-label="Hop left">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M6 12l9-7v14l-9-7z" fill="#2D221C" stroke="#2D221C" stroke-width="1.5" stroke-linejoin="round" />
-          </svg>
-        </button>
-        <button type="button" class="dpad-btn dpad-down" data-dir="down" aria-label="Hop back">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 18l-7-9h14l-7 9z" fill="#2D221C" stroke="#2D221C" stroke-width="1.5" stroke-linejoin="round" />
-          </svg>
-        </button>
-        <button type="button" class="dpad-btn dpad-right" data-dir="right" aria-label="Hop right">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M18 12l-9 7V5l9 7z" fill="#2D221C" stroke="#2D221C" stroke-width="1.5" stroke-linejoin="round" />
-          </svg>
-        </button>
+        </div>
+        <h2 class="modal-title nick-title" id="nick-title">Welcome to Steav Street!</h2>
+        <p class="nick-subtitle" id="nick-subtitle">Enter your nickname so every score &amp; trophy is tied to you.</p>
+
+        <div class="nick-input-row">
+          <input type="text" id="nick-input" class="lb-input nick-input" maxlength="16" placeholder="Your nickname..." autocomplete="nickname" aria-label="Player nickname" />
+          <button type="button" class="btn-chunky btn-cream btn-sm btn-nick-random" id="btn-nick-random" title="Suggest a fun Cambodian nickname">Random</button>
+        </div>
+        <p class="nick-error" id="nick-error" role="alert" aria-live="polite"></p>
+
+        <div class="modal-actions nick-actions">
+          <button type="button" class="btn-chunky btn-gold btn-wide" id="btn-nick-save">LET'S PLAY!</button>
+          <button type="button" class="btn-chunky btn-cream btn-sm" id="btn-nick-cancel" hidden>Cancel</button>
+        </div>
       </div>
-    </nav>
+    </section>
+
+    <!-- Leaderboard Modal Overlay -->
+    <section id="overlay-leaderboard" class="overlay overlay-dim" aria-label="Leaderboard" hidden>
+      <div class="modal-card leaderboard-card">
+        <div class="khmer-trim" aria-hidden="true"></div>
+        <div class="lb-header">
+          <div>
+            <h2 class="modal-title lb-title">TOP TRAVELERS</h2>
+            <span class="lb-source-badge" id="lb-source-badge">Local Board</span>
+          </div>
+          <div class="lb-header-btns">
+            <button type="button" class="icon-btn lb-mini-btn" id="btn-lb-refresh" aria-label="Refresh leaderboard" title="Refresh">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M19 8a8 8 0 1 0 1.6 6.2M19 4v4h-4" fill="none" stroke="#2D221C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <button type="button" class="icon-btn lb-mini-btn" id="btn-lb-close" aria-label="Close leaderboard" title="Close (Esc)">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18" stroke="#2D221C" stroke-width="2.6" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="lb-list" id="lb-list" role="list"></div>
+        <p class="lb-note" id="lb-note"></p>
+      </div>
+    </section>
+
   </div>
 
-  <!-- Classic script tags in exact V3 load order -->
+  <!-- Classic script tags in exact V4 load order -->
   <script src="src/config.js"></script>
   <script src="src/audio.js"></script>
   <script src="src/juice.js"></script>
@@ -340,6 +401,9 @@
   <script src="src/entities.js"></script>
   <script src="src/vehicle_anim.js"></script>
   <script src="src/renderer.js"></script>
+  <script src="src/player_profile.js"></script>
+  <script src="src/supabase_config.js"></script>
+  <script src="src/leaderboard.js"></script>
   <script src="src/ui.js"></script>
   <script src="src/game.js"></script>
 </body>

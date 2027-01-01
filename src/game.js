@@ -70,11 +70,32 @@
     cameraRow: 3.2,
     maxRow: cfg.START_ROW || 1,
     score: 0,
+    distanceRows: 0,
+    distanceScore: 0,
+    coinBonus: 0,
+    comboBonus: 0,
+    milestoneBonus: 0,
+    shieldBonus: 0,
     runCoins: 0,
     coins: 0,                      // Alias of runCoins for renderer convenience
     bestScore: persisted.bestScore,
+    prevBest: persisted.bestScore,
     totalCoins: persisted.totalCoins,
+    totalRuns: 0,
     selectedCharacter: persisted.selectedCharacter,
+    playerId: '',
+    playerName: '',
+    hasNickname: false,
+    isReturning: false,
+    visitCount: 1,
+    saveStatus: {
+      state: 'idle',
+      rank: null,
+      source: null,
+      message: '',
+      isPersonalBest: false,
+      playerName: ''
+    },
     isNewBest: false,
     newBestCelebrated: false,
     biomeId: 'phnom_penh',
@@ -208,6 +229,7 @@
     if (!SS.juice || typeof SS.juice.evaluateAchievements !== 'function') return;
     var newly = juiceCall('evaluateAchievements', {
       score: state.score,
+      distanceRows: state.distanceRows,
       maxRow: state.maxRow,
       combo: state.combo,
       maxCombo: state.maxCombo,
@@ -253,6 +275,161 @@
     }
   }
 
+  function getScoring() {
+    var sc = cfg.SCORING || {};
+    return {
+      POINTS_PER_ROW: (typeof sc.POINTS_PER_ROW === 'number') ? sc.POINTS_PER_ROW : 1,
+      POINTS_PER_COIN: (typeof sc.POINTS_PER_COIN === 'number') ? sc.POINTS_PER_COIN : 2,
+      FEVER_COIN_MULT: (typeof sc.FEVER_COIN_MULT === 'number') ? sc.FEVER_COIN_MULT : 2,
+      COMBO_POINTS_PER_LEVEL: (typeof sc.COMBO_POINTS_PER_LEVEL === 'number') ? sc.COMBO_POINTS_PER_LEVEL : 3,
+      MILESTONE_BONUS: (typeof sc.MILESTONE_BONUS === 'number') ? sc.MILESTONE_BONUS : 10,
+      SHIELD_SAVE_BONUS: (typeof sc.SHIELD_SAVE_BONUS === 'number') ? sc.SHIELD_SAVE_BONUS : 5
+    };
+  }
+
+  function recalcScore() {
+    state.score = state.distanceScore + state.coinBonus + state.comboBonus + state.milestoneBonus + state.shieldBonus;
+    if (state.score > state.bestScore) {
+      if (!state.newBestCelebrated && state.prevBest > 0 && state.player) {
+        state.newBestCelebrated = true;
+        emitVfx('highscore', state.player.visualRow, state.player.visualCol, {
+          text: 'NEW BEST!',
+          color: SS.PALETTE.goldBright
+        });
+        showToast('NEW BEST! ' + state.score, 'best');
+        audioCall('playHighScore');
+      }
+      state.bestScore = state.score;
+      state.isNewBest = true;
+      safeStorageSet(cfg.STORAGE_KEYS.bestScore, state.bestScore);
+    }
+  }
+
+  function syncProfileState() {
+    var prof = (SS.playerProfile && typeof SS.playerProfile.getProfile === 'function')
+      ? SS.playerProfile.getProfile()
+      : null;
+    if (!prof) {
+      var fallbackName = (SS.leaderboard && typeof SS.leaderboard.getPlayerName === 'function')
+        ? SS.leaderboard.getPlayerName()
+        : '';
+      state.playerName = fallbackName || '';
+      state.hasNickname = state.playerName.length > 0;
+      return;
+    }
+    state.playerId = prof.playerId || '';
+    state.playerName = prof.nickname || '';
+    state.hasNickname = Boolean(prof.hasNickname);
+    state.isReturning = Boolean(prof.isReturning);
+    state.visitCount = prof.visitCount || 1;
+    state.totalRuns = prof.totalRuns || 0;
+    if (typeof prof.bestScore === 'number' && prof.bestScore > 0) {
+      state.bestScore = Math.max(state.bestScore, prof.bestScore);
+    } else if (state.hasNickname && typeof prof.bestScore === 'number') {
+      state.bestScore = prof.bestScore;
+    }
+  }
+
+  function submitScoreAuto() {
+    var hasNick = (SS.playerProfile && typeof SS.playerProfile.hasNickname === 'function')
+      ? SS.playerProfile.hasNickname()
+      : (state.playerName && state.playerName.length > 0);
+    if (state.score <= 0 || !hasNick || !SS.leaderboard || typeof SS.leaderboard.submitScore !== 'function') {
+      state.saveStatus = {
+        state: 'idle',
+        rank: null,
+        source: null,
+        message: '',
+        isPersonalBest: state.isNewBest,
+        playerName: state.playerName
+      };
+      return null;
+    }
+
+    var pName = (SS.playerProfile && typeof SS.playerProfile.getNickname === 'function')
+      ? SS.playerProfile.getNickname()
+      : state.playerName;
+    var pId = (SS.playerProfile && typeof SS.playerProfile.getPlayerId === 'function')
+      ? SS.playerProfile.getPlayerId()
+      : state.playerId;
+
+    state.saveStatus = {
+      state: 'saving',
+      rank: null,
+      source: null,
+      message: 'Auto-saving as ' + pName + '...',
+      isPersonalBest: state.isNewBest,
+      playerName: pName
+    };
+    syncUi();
+
+    var payload = {
+      player_id: pId || undefined,
+      player_name: pName,
+      score: state.score,
+      max_combo: state.maxCombo,
+      coins: state.runCoins,
+      distance_km: state.km,
+      distance_rows: state.distanceRows,
+      character: state.selectedCharacter
+    };
+
+    try {
+      var res = SS.leaderboard.submitScore(payload);
+      if (res && typeof res.then === 'function') {
+        return res.then(function (r) {
+          if (r && r.ok) {
+            var isRemote = r.source === 'remote' || r.source === 'supabase';
+            var rankText = (typeof r.rank === 'number' && r.rank > 0) ? (' #' + r.rank) : '';
+            state.saveStatus = {
+              state: isRemote ? 'saved' : 'offline',
+              rank: (typeof r.rank === 'number') ? r.rank : null,
+              source: r.source || (isRemote ? 'remote' : 'local'),
+              message: isRemote
+                ? ('Saved' + rankText + ' Global as ' + pName + '!')
+                : ('Saved locally (offline) as ' + pName),
+              isPersonalBest: (typeof r.isPersonalBest === 'boolean') ? r.isPersonalBest : state.isNewBest,
+              playerName: pName
+            };
+          } else {
+            state.saveStatus = {
+              state: 'error',
+              rank: null,
+              source: (r && r.source) || 'local',
+              message: (r && r.message) ? r.message : 'Saved locally — tap Retry',
+              isPersonalBest: state.isNewBest,
+              playerName: pName
+            };
+          }
+          syncUi();
+          return r;
+        }).catch(function () {
+          state.saveStatus = {
+            state: 'offline',
+            rank: null,
+            source: 'local',
+            message: 'Saved locally (offline)',
+            isPersonalBest: state.isNewBest,
+            playerName: pName
+          };
+          syncUi();
+        });
+      }
+      return res;
+    } catch (_) {
+      state.saveStatus = {
+        state: 'offline',
+        rank: null,
+        source: 'local',
+        message: 'Saved locally (offline)',
+        isPersonalBest: state.isNewBest,
+        playerName: pName
+      };
+      syncUi();
+      return null;
+    }
+  }
+
   function buildSnapshot() {
     var biome = SS.getBiome(state.biomeId);
     var charDef = SS.getCharacter(state.selectedCharacter);
@@ -269,11 +446,25 @@
     return {
       mode: state.mode,
       score: state.score,
+      distanceRows: state.distanceRows,
+      distanceScore: state.distanceScore,
+      coinBonus: state.coinBonus,
+      comboBonus: state.comboBonus,
+      milestoneBonus: state.milestoneBonus,
+      shieldBonus: state.shieldBonus,
       bestScore: state.bestScore,
+      prevBest: state.prevBest,
       runCoins: state.runCoins,
       coins: state.runCoins,
       totalCoins: state.totalCoins,
+      totalRuns: state.totalRuns,
       km: state.km,
+      playerId: state.playerId,
+      playerName: state.playerName,
+      hasNickname: state.hasNickname,
+      isReturning: state.isReturning,
+      visitCount: state.visitCount,
+      saveStatus: state.saveStatus,
       biomeId: state.biomeId,
       biome: biome.name,
       biomeName: biome.name,
@@ -335,8 +526,23 @@
     state.player = SS.createPlayer(state.selectedCharacter, startRow, startCol);
     state.maxRow = startRow;
     state.score = 0;
+    state.distanceRows = 0;
+    state.distanceScore = 0;
+    state.coinBonus = 0;
+    state.comboBonus = 0;
+    state.milestoneBonus = 0;
+    state.shieldBonus = 0;
+    state.prevBest = state.bestScore;
     state.runCoins = 0;
     state.coins = 0;
+    state.saveStatus = {
+      state: 'idle',
+      rank: null,
+      source: null,
+      message: '',
+      isPersonalBest: false,
+      playerName: state.playerName
+    };
     state.runTime = 0;
     state.cameraRow = (targetMode === 'title') ? 3.5 : (startRow + 1.8);
     state.isNewBest = false;
@@ -394,14 +600,17 @@
       if (km > state.lastMilestoneKm) {
         state.lastMilestoneKm = km;
         state.km = km;
+        var msBonus = getScoring().MILESTONE_BONUS;
+        state.milestoneBonus += msBonus;
+        recalcScore();
         audioCall('playMilestone');
         juiceCall('triggerHitStop', 0.04);
         juiceCall('punchZoom', 0.04);
         emitVfx('milestone', rowIdx, state.player.col, {
-          text: km + ' km!',
+          text: km + ' km! +' + msBonus,
           color: SS.PALETTE.goldBright
         });
-        showToast(km + ' km — ' + state.biomeName + '!', 'milestone');
+        showToast(km + ' km — ' + state.biomeName + '! +' + msBonus, 'milestone');
       }
     }
     evaluateAchievementsNow();
@@ -409,20 +618,24 @@
 
   function collectCoinsAt(rowObj, col) {
     if (!rowObj || !rowObj.coins || rowObj.coins.length === 0) return;
-    var feverMult = state.fever ? 2 : 1;
+    var sc = getScoring();
+    var feverMult = state.fever ? sc.FEVER_COIN_MULT : 1;
     for (var i = 0; i < rowObj.coins.length; i++) {
       var coin = rowObj.coins[i];
       if (!coin || coin.collected) continue;
       if (Math.abs(coin.col - col) <= 0.6) {
         coin.collected = true;
         var val = (coin.value || 1) * feverMult;
+        var pts = sc.POINTS_PER_COIN * feverMult;
         state.runCoins += val;
         state.coins = state.runCoins;
         state.totalCoins += val;
+        state.coinBonus += pts;
+        recalcScore();
         safeStorageSet(cfg.STORAGE_KEYS.totalCoins, state.totalCoins);
         audioCall('playCoin');
         emitVfx('coin', rowObj.index, coin.col, {
-          text: '+' + val,
+          text: '+' + pts,
           color: state.fever ? '#FFE066' : SS.PALETTE.goldBright
         });
         evaluateAchievementsNow();
@@ -480,7 +693,8 @@
     var pCol = player.visualCol;
     var minR = Math.max(0, Math.floor(pRow - radius));
     var maxR = Math.ceil(pRow + radius);
-    var feverMult = state.fever ? 2 : 1;
+    var sc = getScoring();
+    var feverMult = state.fever ? sc.FEVER_COIN_MULT : 1;
 
     for (var r = minR; r <= maxR; r++) {
       var rowObj = state.map.getRow(r);
@@ -496,13 +710,16 @@
           if (dist <= 0.65 || (Math.abs(pCol - coin.col) <= 0.45 && Math.abs(dr) <= 1.2)) {
             coin.collected = true;
             var val = (coin.value || 1) * feverMult;
+            var pts = sc.POINTS_PER_COIN * feverMult;
             state.runCoins += val;
             state.coins = state.runCoins;
             state.totalCoins += val;
+            state.coinBonus += pts;
+            recalcScore();
             safeStorageSet(cfg.STORAGE_KEYS.totalCoins, state.totalCoins);
             audioCall('playCoin');
             emitVfx('coin', r, coin.col, {
-              text: '+' + val,
+              text: '+' + pts,
               color: state.fever ? '#FFE066' : SS.PALETTE.goldBright
             });
             evaluateAchievementsNow();
@@ -530,8 +747,25 @@
     state.paused = false;
     state.inputQueue = [];
 
-    // Update best score
-    if (state.score > state.bestScore) {
+    // Record run tied to active nickname & update best score
+    if (SS.playerProfile && typeof SS.playerProfile.recordRun === 'function') {
+      try {
+        var rec = SS.playerProfile.recordRun({
+          score: state.score,
+          coins: state.runCoins,
+          maxCombo: state.maxCombo,
+          distanceRows: state.distanceRows,
+          charId: state.selectedCharacter
+        });
+        if (rec) {
+          state.isNewBest = Boolean(rec.isNewPersonalBest || state.isNewBest);
+          state.prevBest = (typeof rec.prevBest === 'number') ? rec.prevBest : state.prevBest;
+          state.bestScore = Math.max(state.score, rec.bestScore || 0);
+          state.totalRuns = rec.totalRuns || state.totalRuns;
+          safeStorageSet(cfg.STORAGE_KEYS.bestScore, state.bestScore);
+        }
+      } catch (_) { /* ignore */ }
+    } else if (state.score > state.bestScore) {
       state.bestScore = state.score;
       state.isNewBest = true;
       safeStorageSet(cfg.STORAGE_KEYS.bestScore, state.bestScore);
@@ -560,6 +794,7 @@
 
     audioCall('setAmbient', false);
     audioCall('setMusicIntensity', 0);
+    submitScoreAuto();
     syncUi();
   }
 
@@ -632,28 +867,15 @@
     // Forward progress & scoring
     if (player.row > state.maxRow) {
       state.maxRow = player.row;
-      state.score = Math.max(0, state.maxRow - (cfg.START_ROW || 1));
-      state.km = Math.round((state.score / (cfg.MILESTONE_EVERY || 10)) * 10) / 10;
+      state.distanceRows = Math.max(0, state.maxRow - (cfg.START_ROW || 1));
+      state.distanceScore = state.distanceRows * getScoring().POINTS_PER_ROW;
+      state.km = Math.round((state.distanceRows / (cfg.MILESTONE_EVERY || 10)) * 10) / 10;
       player.idleTime = 0;
       player.idleRatio = 0;
       player.warnedIdle = false;
       state.sweeperSpawned = false;
 
-      if (state.score > state.bestScore) {
-        if (!state.newBestCelebrated && state.bestScore > 0) {
-          state.newBestCelebrated = true;
-          emitVfx('highscore', player.row, player.col, {
-            text: 'NEW BEST!',
-            color: SS.PALETTE.goldBright
-          });
-          showToast('NEW BEST! ' + state.score, 'best');
-          audioCall('playHighScore');
-        }
-        state.bestScore = state.score;
-        state.isNewBest = true;
-        safeStorageSet(cfg.STORAGE_KEYS.bestScore, state.bestScore);
-      }
-
+      recalcScore();
       updateBiomeAndMilestone(player.row);
       syncUi();
     } else if (player.row === state.maxRow) {
@@ -905,6 +1127,9 @@
         state.shieldActive = false;
         state.shieldInvulnTimer = cfg.SHIELD_INVULN_SEC || 1.3;
         state.shieldSaves++;
+        var shieldPts = getScoring().SHIELD_SAVE_BONUS;
+        state.shieldBonus += shieldPts;
+        recalcScore();
         state.shake = 0.65;
         hit.honkFlash = 1.0;
         audioCall('playShieldBreak');
@@ -913,10 +1138,10 @@
         juiceCall('addShake', 0.65, hit.dir, 0);
         juiceCall('triggerFlash', '#FFF6D6', 0.45, 0.24);
         emitVfx('milestone', player.visualRow, player.visualCol, {
-          text: 'SAVED!',
+          text: 'SAVED! +' + shieldPts,
           color: '#FFF6D6'
         });
-        showToast('Lotus Shield saved you!', 'powerup');
+        showToast('Lotus Shield saved you! +' + shieldPts, 'powerup');
         evaluateAchievementsNow();
         syncUi();
       } else {
@@ -931,11 +1156,15 @@
         closeVeh.honkFlash = 1.0;
         state.nearMissCooldown = cfg.NEAR_MISS_COOLDOWN || 0.6;
 
-        // Increment near-miss combo & bonus Merit Coins
+        // Increment near-miss combo, bonus score & bonus Merit Coins
         state.combo++;
         if (state.combo > state.maxCombo) state.maxCombo = state.combo;
         state.comboTimer = cfg.COMBO_DECAY_SEC || 3.4;
         state.comboTimerRatio = 1.0;
+
+        var comboPts = getScoring().COMBO_POINTS_PER_LEVEL * state.combo;
+        state.comboBonus += comboPts;
+        recalcScore();
 
         if (state.combo >= 2) {
           var bonus = state.fever ? 2 : 1;
@@ -956,13 +1185,13 @@
           juiceCall('punchZoom', 0.045);
           juiceCall('triggerFlash', '#FFE066', 0.24, 0.35);
           emitVfx('milestone', player.visualRow, player.visualCol, {
-            text: 'FEVER x' + state.combo + '!',
+            text: 'FEVER x' + state.combo + '! +' + comboPts,
             color: '#FFD15C'
           });
           showToast('FEVER x' + state.combo + '! 2x COINS!', 'fever');
         } else {
           emitVfx('nearmiss', player.visualRow, player.visualCol, {
-            text: state.combo >= 2 ? ('x' + state.combo + ' CLOSE!') : 'CLOSE!',
+            text: state.combo >= 2 ? ('x' + state.combo + ' CLOSE! +' + comboPts) : ('CLOSE! +' + comboPts),
             color: comboStyle.color || SS.PALETTE.goldBright
           });
           audioCall('playCombo', state.combo);
@@ -1100,6 +1329,12 @@
     keysBound = true;
 
     root.addEventListener('keydown', function (e) {
+      var target = e.target;
+      var tag = target && target.tagName ? String(target.tagName).toUpperCase() : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (target && target.isContentEditable)) {
+        return;
+      }
+
       var code = e.code || '';
       var key = e.key || '';
 
@@ -1197,6 +1432,10 @@
           });
         } catch (_) { state.worldFx = null; }
       }
+      if (SS.playerProfile && typeof SS.playerProfile.init === 'function') {
+        try { SS.playerProfile.init(); } catch (_) { /* ignore */ }
+      }
+      syncProfileState();
       syncAchievementCounts();
 
       if (typeof SS.createUI === 'function') {
@@ -1207,6 +1446,8 @@
           onSelectCharacter: function (charId) { api.selectCharacter(charId); },
           onMuteToggle: function () { api.toggleMute(); },
           onMusicToggle: function () { api.toggleMusic(); },
+          onSaveNickname: function (name) { return api.setNickname(name); },
+          onRetrySubmit: function () { return api.retryScoreSubmit(); },
           onMove: function (dir) { api.move(dir); }
         });
         if (ui && typeof ui.bindTouchControls === 'function') {
@@ -1227,20 +1468,92 @@
 
     start: function () {
       audioCall('unlock');
+      if (SS.playerProfile && typeof SS.playerProfile.hasNickname === 'function' && !SS.playerProfile.hasNickname()) {
+        if (ui && typeof ui.promptNickname === 'function') {
+          ui.promptNickname({
+            reason: 'first_play',
+            onAfterSave: function () { api.start(); }
+          });
+        }
+        return false;
+      }
       audioCall('playClick');
+      if (SS.leaderboard && typeof SS.leaderboard.resetRunLock === 'function') {
+        SS.leaderboard.resetRunLock();
+      }
+      syncProfileState();
       resetWorld('playing');
       audioCall('setAmbient', true);
       audioCall('setMusicIntensity', 1);
       syncUi();
+      return true;
     },
 
     restart: function () {
       audioCall('unlock');
+      if (SS.playerProfile && typeof SS.playerProfile.hasNickname === 'function' && !SS.playerProfile.hasNickname()) {
+        if (ui && typeof ui.promptNickname === 'function') {
+          ui.promptNickname({
+            reason: 'first_play',
+            onAfterSave: function () { api.restart(); }
+          });
+        }
+        return false;
+      }
       audioCall('playClick');
+      if (SS.leaderboard && typeof SS.leaderboard.resetRunLock === 'function') {
+        SS.leaderboard.resetRunLock();
+      }
+      syncProfileState();
       resetWorld('playing');
       audioCall('setAmbient', true);
       audioCall('setMusicIntensity', 1);
       syncUi();
+      return true;
+    },
+
+    setNickname: function (rawName) {
+      var clean = '';
+      if (SS.playerProfile && typeof SS.playerProfile.setNickname === 'function') {
+        clean = SS.playerProfile.setNickname(rawName);
+      } else if (SS.leaderboard && typeof SS.leaderboard.setPlayerName === 'function') {
+        clean = SS.leaderboard.setPlayerName(rawName);
+      } else {
+        clean = String(rawName || '').trim().slice(0, 16);
+      }
+      if (!clean) return '';
+      if (SS.leaderboard && typeof SS.leaderboard.setPlayerName === 'function') {
+        try { SS.leaderboard.setPlayerName(clean); } catch (_) { /* ignore */ }
+      }
+      syncProfileState();
+      audioCall('unlock');
+      audioCall('playWelcome');
+      syncUi();
+      return clean;
+    },
+
+    getProfile: function () {
+      if (SS.playerProfile && typeof SS.playerProfile.getProfile === 'function') {
+        return SS.playerProfile.getProfile();
+      }
+      return {
+        playerId: state.playerId,
+        nickname: state.playerName,
+        hasNickname: state.hasNickname,
+        isReturning: state.isReturning,
+        visitCount: state.visitCount,
+        firstSeen: null,
+        bestScore: state.bestScore,
+        totalRuns: state.totalRuns,
+        totalCoins: state.totalCoins
+      };
+    },
+
+    retryScoreSubmit: function () {
+      if (SS.leaderboard && typeof SS.leaderboard.resetRunLock === 'function') {
+        SS.leaderboard.resetRunLock();
+      }
+      return submitScoreAuto();
     },
 
     togglePause: function () {
@@ -1377,7 +1690,21 @@
       mode: state.mode,
       paused: state.mode === 'paused',
       score: state.score,
+      distanceRows: state.distanceRows,
+      distanceScore: state.distanceScore,
+      coinBonus: state.coinBonus,
+      comboBonus: state.comboBonus,
+      milestoneBonus: state.milestoneBonus,
+      shieldBonus: state.shieldBonus,
       bestScore: state.bestScore,
+      prevBest: state.prevBest,
+      playerId: state.playerId,
+      playerName: state.playerName,
+      hasNickname: state.hasNickname,
+      isReturning: state.isReturning,
+      visitCount: state.visitCount,
+      totalRuns: state.totalRuns,
+      saveStatus: state.saveStatus,
       coins: state.runCoins,
       totalCoins: state.totalCoins,
       selectedCharacter: state.selectedCharacter,

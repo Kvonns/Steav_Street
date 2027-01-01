@@ -48,6 +48,21 @@
     steav: "Samurai Moto"
   };
 
+  var FALLBACK_NICKNAMES = [
+    "AngkorAce",
+    "TukTukKing",
+    "MekongDash",
+    "PhnomRunner",
+    "PalmHopper",
+    "LotusStar",
+    "DreamRider",
+    "SteavFan",
+    "KampuStar",
+    "AmokHero",
+    "RoneatPro",
+    "TonleFlash"
+  ];
+
   var WATER_EMBLEM_SVG =
     '<svg viewBox="0 0 48 48" fill="none">' +
     '<circle cx="24" cy="24" r="21" fill="#67A7CF" stroke="#2D221C" stroke-width="3"/>' +
@@ -92,12 +107,37 @@
     }
   }
 
+  function sanitizeNicknameLocal(raw) {
+    if (SS.playerProfile && typeof SS.playerProfile.sanitizeName === "function") {
+      return SS.playerProfile.sanitizeName(raw);
+    }
+    if (SS.leaderboard && typeof SS.leaderboard.sanitizeName === "function") {
+      return SS.leaderboard.sanitizeName(raw);
+    }
+    return String(raw == null ? "" : raw)
+      .replace(/[\u0000-\u001F\u007F<>'"`]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 16);
+  }
+
+  function suggestNickname() {
+    if (SS.playerProfile && typeof SS.playerProfile.suggestNickname === "function") {
+      var suggested = SS.playerProfile.suggestNickname();
+      if (suggested) return suggested;
+    }
+    return FALLBACK_NICKNAMES[Math.floor(Math.random() * FALLBACK_NICKNAMES.length)];
+  }
+
   function formatKm(snapshot) {
     if (snapshot.km != null && isFinite(snapshot.km)) {
       return Number(snapshot.km).toFixed(1) + " km";
     }
     if (snapshot.distanceKm != null && isFinite(snapshot.distanceKm)) {
       return Number(snapshot.distanceKm).toFixed(1) + " km";
+    }
+    if (snapshot.distanceRows != null && isFinite(snapshot.distanceRows)) {
+      return (Math.max(0, Number(snapshot.distanceRows)) / 10).toFixed(1) + " km";
     }
     if (snapshot.row != null && isFinite(snapshot.row)) {
       return (Math.max(0, Number(snapshot.row)) / 10).toFixed(1) + " km";
@@ -198,6 +238,9 @@
       overlayTitle: document.getElementById("overlay-title"),
       overlayPause: document.getElementById("overlay-pause"),
       overlayGameover: document.getElementById("overlay-gameover"),
+      welcomeChip: document.getElementById("welcome-chip"),
+      welcomeText: document.getElementById("welcome-text"),
+      btnEditNickname: document.getElementById("btn-edit-nickname"),
       titleBestChip: document.getElementById("title-best-chip"),
       titleBestValue: document.getElementById("title-best-value"),
       titleAchValue: document.getElementById("title-ach-value"),
@@ -220,11 +263,35 @@
       goDist: document.getElementById("go-dist"),
       goMaxCombo: document.getElementById("go-max-combo"),
       goAch: document.getElementById("go-ach"),
+      goBreakdown: document.getElementById("go-breakdown"),
+      goSaveStatus: document.getElementById("go-save-status"),
+      goSaveText: document.getElementById("go-save-text"),
+      btnGoRetry: document.getElementById("btn-go-retry"),
+      btnGoRename: document.getElementById("btn-go-rename"),
       goCharPicker: document.getElementById("go-char-picker"),
       btnRestart: document.getElementById("btn-restart"),
+      btnGoLeaderboard: document.getElementById("btn-go-leaderboard"),
+
+      overlayNickname: document.getElementById("overlay-nickname"),
+      nickTitle: document.getElementById("nick-title"),
+      nickSubtitle: document.getElementById("nick-subtitle"),
+      nickInput: document.getElementById("nick-input"),
+      btnNickRandom: document.getElementById("btn-nick-random"),
+      nickError: document.getElementById("nick-error"),
+      btnNickSave: document.getElementById("btn-nick-save"),
+      btnNickCancel: document.getElementById("btn-nick-cancel"),
+
+      btnLeaderboard: document.getElementById("btn-leaderboard"),
+      btnTitleLeaderboard: document.getElementById("btn-title-leaderboard"),
+      overlayLeaderboard: document.getElementById("overlay-leaderboard"),
+      lbSourceBadge: document.getElementById("lb-source-badge"),
+      lbList: document.getElementById("lb-list"),
+      lbNote: document.getElementById("lb-note"),
+      btnLbRefresh: document.getElementById("btn-lb-refresh"),
+      btnLbClose: document.getElementById("btn-lb-close"),
 
       toastLayer: document.getElementById("toast-layer"),
-      touchControls: document.getElementById("touch-controls")
+      gameRoot: document.getElementById("game-root")
     };
 
     var cache = {
@@ -248,7 +315,17 @@
       achText: null,
       lastMilestoneKey: null,
       lastToastId: null,
-      newBestShownForRun: false
+      newBestShownForRun: false,
+      welcomeText: null,
+      breakdownKey: null,
+      saveStatusKey: null,
+      activePlayerName: ""
+    };
+
+    var nickState = {
+      open: false,
+      reason: "first_play",
+      onAfterSave: null
     };
 
     var touchBound = false;
@@ -406,6 +483,93 @@
       }, ttl);
     }
 
+    function renderBreakdown(s) {
+      if (!el.goBreakdown) return;
+      var distPts = s.distanceScore != null ? Math.max(0, Math.floor(Number(s.distanceScore))) : null;
+      var coinPts = s.coinBonus != null ? Math.max(0, Math.floor(Number(s.coinBonus))) : 0;
+      var comboPts = s.comboBonus != null ? Math.max(0, Math.floor(Number(s.comboBonus))) : 0;
+      var milePts = s.milestoneBonus != null ? Math.max(0, Math.floor(Number(s.milestoneBonus))) : 0;
+      var shieldPts = s.shieldBonus != null ? Math.max(0, Math.floor(Number(s.shieldBonus))) : 0;
+
+      if (distPts === null && coinPts === 0 && comboPts === 0 && milePts === 0 && shieldPts === 0) {
+        el.goBreakdown.hidden = true;
+        return;
+      }
+
+      var key = [distPts || 0, coinPts, comboPts, milePts, shieldPts].join("|");
+      if (cache.breakdownKey === key) return;
+      cache.breakdownKey = key;
+
+      el.goBreakdown.innerHTML = "";
+      var parts = [
+        { label: "Dist", val: distPts || 0 },
+        { label: "Coins", val: coinPts },
+        { label: "Combos", val: comboPts },
+        { label: "KM", val: milePts }
+      ];
+      if (shieldPts > 0) {
+        parts.push({ label: "Shield", val: shieldPts });
+      }
+
+      parts.forEach(function (part, idx) {
+        if (idx > 0) {
+          var sep = document.createElement("span");
+          sep.className = "bd-sep";
+          sep.setAttribute("aria-hidden", "true");
+          sep.textContent = "·";
+          el.goBreakdown.appendChild(sep);
+        }
+        var chip = document.createElement("span");
+        chip.className = "bd-chip";
+        chip.textContent = part.label + " ";
+        var strong = document.createElement("strong");
+        strong.textContent = "+" + part.val;
+        chip.appendChild(strong);
+        el.goBreakdown.appendChild(chip);
+      });
+      el.goBreakdown.hidden = false;
+    }
+
+    function renderSaveStatus(saveStatus, playerName, score) {
+      if (!el.goSaveStatus || !el.goSaveText) return;
+      var st = saveStatus && typeof saveStatus === "object" ? saveStatus : null;
+      var state = (st && st.state) || "idle";
+      var name = (st && st.playerName) || playerName || "";
+      var rank = st && st.rank > 0 ? Number(st.rank) : 0;
+      var source = st && st.source === "supabase" ? "Global" : "Local";
+      var msg = (st && st.message) || "";
+
+      var key = [state, name, rank, source, msg, score].join("|");
+      if (cache.saveStatusKey === key) return;
+      cache.saveStatusKey = key;
+
+      el.goSaveStatus.className = "go-save-status";
+      var showRetry = false;
+      var text = "";
+
+      if (score <= 0) {
+        text = name ? "Playing as " + name + " · Score > 0 to rank" : "Score > 0 to appear on board";
+      } else if (state === "saving") {
+        el.goSaveStatus.classList.add("is-saving");
+        text = "Auto-saving" + (name ? " as " + name : "") + "...";
+      } else if (state === "saved") {
+        el.goSaveStatus.classList.add("is-ok");
+        var place = rank > 0 ? " #" + rank : "";
+        text = msg || ("Saved" + place + " " + source + (name ? " as " + name + "!" : "!"));
+      } else if (state === "offline" || state === "error") {
+        el.goSaveStatus.classList.add(state === "offline" ? "is-offline" : "is-error");
+        text = msg || (state === "offline" ? "Saved locally (offline)" : "Could not reach Global board");
+        showRetry = true;
+      } else {
+        text = name ? "Auto-saves as " + name : "Set nickname to save scores";
+      }
+
+      el.goSaveText.textContent = text;
+      if (el.btnGoRetry) {
+        el.btnGoRetry.hidden = !showRetry;
+      }
+    }
+
     function sync(snapshot) {
       var s = snapshot || {};
       var mode = s.mode || "title";
@@ -465,6 +629,44 @@
             : 8;
       var achText = achCount + "/" + achTotal;
 
+      var profile =
+        SS.playerProfile && typeof SS.playerProfile.getProfile === "function"
+          ? SS.playerProfile.getProfile()
+          : null;
+      var playerName =
+        s.playerName != null
+          ? String(s.playerName)
+          : profile && profile.nickname
+            ? String(profile.nickname)
+            : "";
+      var hasNickname =
+        s.hasNickname != null ? !!s.hasNickname : playerName.length > 0;
+      var isReturning =
+        s.isReturning != null ? !!s.isReturning : !!(profile && profile.isReturning);
+      var visitCount =
+        s.visitCount != null
+          ? Math.max(1, Math.floor(Number(s.visitCount)))
+          : profile && profile.visitCount
+            ? Math.max(1, Math.floor(Number(profile.visitCount)))
+            : 1;
+      cache.activePlayerName = playerName;
+
+      if (el.welcomeChip && el.welcomeText) {
+        if (hasNickname && playerName) {
+          var wText = isReturning
+            ? "Welcome back, " + playerName + "!" + (visitCount >= 2 ? " · Visit #" + visitCount : "")
+            : "Playing as " + playerName;
+          if (cache.welcomeText !== wText) {
+            cache.welcomeText = wText;
+            el.welcomeText.textContent = wText;
+          }
+          el.welcomeChip.hidden = false;
+        } else {
+          el.welcomeChip.hidden = true;
+          cache.welcomeText = null;
+        }
+      }
+
       if (cache.mode !== mode) {
         cache.mode = mode;
         body.dataset.mode = mode;
@@ -475,6 +677,8 @@
 
         if (mode === "playing") {
           cache.newBestShownForRun = false;
+          cache.breakdownKey = null;
+          cache.saveStatusKey = null;
         }
         if (mode === "title") {
           cache.lastMilestoneKey = null;
@@ -617,6 +821,9 @@
       }
 
       if (mode === "gameover") {
+        renderBreakdown(s);
+        renderSaveStatus(s.saveStatus, playerName, score);
+
         var isNewBest = !!s.isNewBest;
         if (el.goNewBest) el.goNewBest.hidden = !isNewBest;
         if (isNewBest && !cache.newBestShownForRun) {
@@ -664,111 +871,452 @@
       }
     }
 
+    function spawnSwipeFx(clientX, clientY, dir, isTap) {
+      var host = el.gameRoot || body;
+      if (!host || typeof document.createElement !== "function") return;
+      var fx = document.createElement("div");
+      fx.className = "swipe-fx swipe-fx-" + (isTap ? "tap" : dir);
+      fx.setAttribute("aria-hidden", "true");
+      fx.style.left = Math.round(clientX) + "px";
+      fx.style.top = Math.round(clientY) + "px";
+
+      var rot = 0;
+      if (dir === "right") rot = 90;
+      else if (dir === "down") rot = 180;
+      else if (dir === "left") rot = -90;
+
+      fx.innerHTML = isTap
+        ? '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="#F7C957" stroke="#2D221C" stroke-width="2.2"/></svg>'
+        : '<svg viewBox="0 0 24 24" style="transform:rotate(' +
+          rot +
+          'deg)"><path d="M12 5l7 9h-4.5v5h-5v-5H5l7-9z" fill="#F7C957" stroke="#2D221C" stroke-width="2" stroke-linejoin="round"/></svg>';
+
+      host.appendChild(fx);
+      window.setTimeout(function () {
+        if (fx.parentNode === host) {
+          host.removeChild(fx);
+        }
+      }, 300);
+    }
+
+    function triggerHaptic(ms) {
+      try {
+        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+          navigator.vibrate(ms || 10);
+        }
+      } catch (_) {
+        // Ignore unsupported or blocked haptics
+      }
+    }
+
+    function isModalBlockingSwipe() {
+      if (body.dataset.mode !== "playing") return true;
+      if (nickState.open) return true;
+      if (el.overlayNickname && !el.overlayNickname.hidden) return true;
+      if (el.overlayLeaderboard && !el.overlayLeaderboard.hidden) return true;
+      return false;
+    }
+
+    function resolveSwipeDir(dx, dy) {
+      var absX = Math.abs(dx);
+      var absY = Math.abs(dy);
+      if (absX > absY * 1.15) return dx > 0 ? "right" : "left";
+      if (absY > absX * 1.15) return dy > 0 ? "down" : "up";
+      if (absX >= absY) return dx > 0 ? "right" : "left";
+      return dy > 0 ? "down" : "up";
+    }
+
     function bindTouchControls() {
       if (touchBound) return;
       touchBound = true;
 
-      if (el.touchControls) {
-        var dpadButtons = el.touchControls.querySelectorAll(".dpad-btn[data-dir]");
-        for (var i = 0; i < dpadButtons.length; i++) {
-          (function (btn) {
-            var dir = btn.dataset.dir;
-            btn.addEventListener(
-              "pointerdown",
-              function (e) {
-                e.preventDefault();
-                e.stopPropagation();
-                btn.classList.add("is-pressed");
-                emitMove(dir);
-              },
-              { passive: false }
-            );
-            var clearPressed = function () {
-              btn.classList.remove("is-pressed");
-            };
-            btn.addEventListener("pointerup", clearPressed);
-            btn.addEventListener("pointercancel", clearPressed);
-            btn.addEventListener("pointerleave", clearPressed);
-          })(dpadButtons[i]);
+      if (!canvas) return;
+
+      var SWIPE_THRESHOLD = 18;
+      var TAP_MAX_DIST = 14;
+      var TAP_MAX_MS = 280;
+
+      var anchorX = 0;
+      var anchorY = 0;
+      var startX = 0;
+      var startY = 0;
+      var startAt = 0;
+      var maxDist = 0;
+      var didSwipe = false;
+      var activeTouchId = null;
+
+      function findTouch(list, id) {
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].identifier === id) return list[i];
+        }
+        return null;
+      }
+
+      canvas.addEventListener(
+        "touchstart",
+        function (e) {
+          if (e.touches.length !== 1) return;
+          var t = e.touches[0];
+          activeTouchId = t.identifier;
+          anchorX = t.clientX;
+          anchorY = t.clientY;
+          startX = t.clientX;
+          startY = t.clientY;
+          startAt = Date.now();
+          maxDist = 0;
+          didSwipe = false;
+          if (SS.audio && typeof SS.audio.unlock === "function") {
+            SS.audio.unlock();
+          }
+        },
+        { passive: true }
+      );
+
+      canvas.addEventListener(
+        "touchmove",
+        function (e) {
+          if (isModalBlockingSwipe()) return;
+          e.preventDefault();
+          if (activeTouchId === null) return;
+          var t = findTouch(e.touches, activeTouchId);
+          if (!t) return;
+
+          var totalDist = Math.hypot(t.clientX - startX, t.clientY - startY);
+          if (totalDist > maxDist) maxDist = totalDist;
+
+          var dx = t.clientX - anchorX;
+          var dy = t.clientY - anchorY;
+          if (Math.abs(dx) >= SWIPE_THRESHOLD || Math.abs(dy) >= SWIPE_THRESHOLD) {
+            var dir = resolveSwipeDir(dx, dy);
+            didSwipe = true;
+            anchorX = t.clientX;
+            anchorY = t.clientY;
+            spawnSwipeFx(t.clientX, t.clientY, dir, false);
+            triggerHaptic(10);
+            emitMove(dir);
+          }
+        },
+        { passive: false }
+      );
+
+      canvas.addEventListener(
+        "touchend",
+        function (e) {
+          if (activeTouchId === null) return;
+          var matched = findTouch(e.changedTouches, activeTouchId);
+          activeTouchId = null;
+          if (!matched || isModalBlockingSwipe()) return;
+
+          var dt = Date.now() - startAt;
+          if (!didSwipe && maxDist < TAP_MAX_DIST && dt < TAP_MAX_MS) {
+            spawnSwipeFx(matched.clientX, matched.clientY, "up", true);
+            triggerHaptic(8);
+            emitMove("up");
+          }
+        },
+        { passive: true }
+      );
+
+      canvas.addEventListener(
+        "touchcancel",
+        function () {
+          activeTouchId = null;
+          didSwipe = false;
+        },
+        { passive: true }
+      );
+    }
+
+    function renderLeaderboardRows(result) {
+      if (!el.lbList) return;
+      var entries = (result && Array.isArray(result.entries)) ? result.entries : [];
+      var source = (result && result.source) || "local";
+      var configured = result && result.configured;
+
+      if (el.lbSourceBadge) {
+        el.lbSourceBadge.textContent = source === "supabase" ? "Global" : "Local Top Scores";
+        el.lbSourceBadge.classList.toggle("is-global", source === "supabase");
+      }
+
+      if (el.lbNote) {
+        if (source === "supabase") {
+          el.lbNote.textContent = "Top personal best per traveler.";
+        } else if (configured && result && result.error) {
+          el.lbNote.textContent = "Showing local scores (offline).";
+        } else {
+          el.lbNote.textContent = "Showing local top scores.";
         }
       }
 
-      if (canvas) {
-        var startX = 0;
-        var startY = 0;
-        var startAt = 0;
-        var activeTouchId = null;
+      el.lbList.innerHTML = "";
+      if (entries.length === 0) {
+        var empty = document.createElement("div");
+        empty.className = "lb-empty";
+        empty.textContent = "No scores yet — hop out there and claim #1!";
+        el.lbList.appendChild(empty);
+        return;
+      }
 
-        canvas.addEventListener(
-          "touchstart",
-          function (e) {
-            if (e.touches.length !== 1) return;
-            var t = e.touches[0];
-            activeTouchId = t.identifier;
-            startX = t.clientX;
-            startY = t.clientY;
-            startAt = Date.now();
-            if (SS.audio && typeof SS.audio.unlock === "function") {
-              SS.audio.unlock();
-            }
-          },
-          { passive: true }
-        );
+      entries.forEach(function (entry, idx) {
+        var isSelf = !!entry.isSelf;
+        var row = document.createElement("div");
+        row.className =
+          "lb-row" +
+          (idx < 3 ? " lb-rank-" + (idx + 1) : "") +
+          (isSelf ? " lb-row-self" : "");
+        row.setAttribute("role", "listitem");
 
-        canvas.addEventListener(
-          "touchmove",
-          function (e) {
-            if (body.dataset.mode === "playing") {
-              e.preventDefault();
-            }
-          },
-          { passive: false }
-        );
+        var rankEl = document.createElement("span");
+        rankEl.className = "lb-rank";
+        rankEl.textContent = "#" + (idx + 1);
 
-        canvas.addEventListener(
-          "touchend",
-          function (e) {
-            if (body.dataset.mode !== "playing" || activeTouchId === null) return;
-            var matched = null;
-            for (var i = 0; i < e.changedTouches.length; i++) {
-              if (e.changedTouches[i].identifier === activeTouchId) {
-                matched = e.changedTouches[i];
-                break;
-              }
-            }
-            activeTouchId = null;
-            if (!matched) return;
+        var avatar = document.createElement("img");
+        avatar.className = "lb-avatar";
+        var ch = entry.character || "monk";
+        avatar.src = spriteSrc(ch === "steav" ? "youngster_samurai" : ch);
+        avatar.alt = "";
+        avatar.onerror = function () { avatar.style.visibility = "hidden"; };
 
-            var dx = matched.clientX - startX;
-            var dy = matched.clientY - startY;
-            var absX = Math.abs(dx);
-            var absY = Math.abs(dy);
-            var dt = Date.now() - startAt;
+        var info = document.createElement("div");
+        info.className = "lb-info";
 
-            if (Math.max(absX, absY) >= 24) {
-              if (absX > absY) {
-                emitMove(dx > 0 ? "right" : "left");
-              } else {
-                emitMove(dy > 0 ? "down" : "up");
-              }
-            } else if (dt < 260) {
-              emitMove("up");
-            }
-          },
-          { passive: true }
-        );
+        var nameRow = document.createElement("div");
+        nameRow.className = "lb-name-row";
+        var nameEl = document.createElement("span");
+        nameEl.className = "lb-name";
+        nameEl.textContent = String(entry.player_name || "Traveler");
+        nameRow.appendChild(nameEl);
+        if (isSelf) {
+          var youBadge = document.createElement("span");
+          youBadge.className = "lb-you-badge";
+          youBadge.textContent = "YOU";
+          nameRow.appendChild(youBadge);
+        }
 
-        canvas.addEventListener(
-          "touchcancel",
-          function () {
-            activeTouchId = null;
-          },
-          { passive: true }
-        );
+        var metaEl = document.createElement("span");
+        metaEl.className = "lb-meta";
+        var kmNum;
+        if (entry.distance_km != null && isFinite(entry.distance_km)) {
+          kmNum = Number(entry.distance_km).toFixed(1);
+        } else if (entry.distance_rows != null && isFinite(entry.distance_rows)) {
+          kmNum = (Number(entry.distance_rows) / 10).toFixed(1);
+        } else {
+          kmNum = (Number(entry.score || 0) / 10).toFixed(1);
+        }
+        metaEl.textContent = kmNum + " km" + (entry.max_combo >= 2 ? " · " + entry.max_combo + "x" : "");
+        info.appendChild(nameRow);
+        info.appendChild(metaEl);
+
+        var scoreEl = document.createElement("span");
+        scoreEl.className = "lb-score";
+        scoreEl.textContent = String(entry.score || 0);
+
+        row.appendChild(rankEl);
+        row.appendChild(avatar);
+        row.appendChild(info);
+        row.appendChild(scoreEl);
+        el.lbList.appendChild(row);
+      });
+    }
+
+    function refreshLeaderboard() {
+      if (!el.lbList) return;
+      el.lbList.innerHTML = '<div class="lb-empty">Loading rankings...</div>';
+      if (!SS.leaderboard || typeof SS.leaderboard.fetchTop !== "function") {
+        renderLeaderboardRows({ source: "local", configured: false, entries: [] });
+        return;
+      }
+      SS.leaderboard.fetchTop().then(renderLeaderboardRows);
+    }
+
+    function openLeaderboard() {
+      if (!el.overlayLeaderboard) return;
+      unlockAndClick();
+      el.overlayLeaderboard.hidden = false;
+      refreshLeaderboard();
+    }
+
+    function closeLeaderboard() {
+      if (!el.overlayLeaderboard) return;
+      el.overlayLeaderboard.hidden = true;
+    }
+
+    function promptNickname(opts) {
+      if (!el.overlayNickname) return;
+      var o = opts || {};
+      var reason = o.reason === "edit" ? "edit" : "first_play";
+      nickState.open = true;
+      nickState.reason = reason;
+      nickState.onAfterSave = typeof o.onAfterSave === "function" ? o.onAfterSave : null;
+
+      if (el.nickTitle) {
+        el.nickTitle.textContent = reason === "edit" ? "Change Nickname" : "Welcome to Steav Street!";
+      }
+      if (el.nickSubtitle) {
+        el.nickSubtitle.textContent =
+          reason === "edit"
+            ? "Switch your traveler nickname. Personal bests stay tied to each name."
+            : "Enter your nickname so every score & trophy is tied to you.";
+      }
+      if (el.btnNickSave) {
+        el.btnNickSave.textContent = reason === "edit" ? "SAVE NAME" : "LET'S PLAY!";
+      }
+      if (el.btnNickCancel) {
+        el.btnNickCancel.hidden = reason !== "edit";
+      }
+      if (el.nickError) {
+        el.nickError.textContent = "";
+      }
+      if (el.nickInput) {
+        el.nickInput.value = reason === "edit" ? cache.activePlayerName || "" : "";
+      }
+
+      el.overlayNickname.hidden = false;
+      window.setTimeout(function () {
+        if (el.nickInput && typeof el.nickInput.focus === "function") {
+          el.nickInput.focus();
+          if (typeof el.nickInput.select === "function" && reason === "edit") {
+            el.nickInput.select();
+          }
+        }
+      }, 30);
+    }
+
+    function closeNicknamePrompt() {
+      if (!el.overlayNickname) return;
+      nickState.open = false;
+      nickState.onAfterSave = null;
+      el.overlayNickname.hidden = true;
+      if (el.nickError) el.nickError.textContent = "";
+    }
+
+    function handleNicknameSave() {
+      var raw = el.nickInput ? el.nickInput.value : "";
+      var clean = sanitizeNicknameLocal(raw);
+      if (!clean) {
+        if (el.nickError) el.nickError.textContent = "Please enter a nickname to continue!";
+        if (el.nickInput && typeof el.nickInput.focus === "function") el.nickInput.focus();
+        return;
+      }
+
+      if (SS.audio) {
+        if (typeof SS.audio.unlock === "function") SS.audio.unlock();
+        if (typeof SS.audio.playWelcome === "function") SS.audio.playWelcome();
+      }
+
+      var afterCb = nickState.onAfterSave;
+      var wasFirstPlay = nickState.reason === "first_play";
+
+      if (typeof cb.onSaveNickname === "function") {
+        cb.onSaveNickname(clean);
+      } else {
+        if (SS.playerProfile && typeof SS.playerProfile.setNickname === "function") {
+          SS.playerProfile.setNickname(clean);
+        }
+        if (SS.leaderboard && typeof SS.leaderboard.setPlayerName === "function") {
+          SS.leaderboard.setPlayerName(clean);
+        }
+        sync({ playerName: clean, hasNickname: true });
+      }
+
+      closeNicknamePrompt();
+      showToast(wasFirstPlay ? "Welcome, " + clean + "!" : "Nickname updated: " + clean, "milestone");
+
+      if (typeof afterCb === "function") {
+        afterCb(clean);
       }
     }
 
     function bindButtons() {
+      if (el.btnLeaderboard) el.btnLeaderboard.addEventListener("click", openLeaderboard);
+      if (el.btnTitleLeaderboard) el.btnTitleLeaderboard.addEventListener("click", openLeaderboard);
+      if (el.btnGoLeaderboard) el.btnGoLeaderboard.addEventListener("click", openLeaderboard);
+      if (el.btnEditNickname) {
+        el.btnEditNickname.addEventListener("click", function () {
+          unlockAndClick();
+          promptNickname({ reason: "edit" });
+        });
+      }
+      if (el.btnGoRename) {
+        el.btnGoRename.addEventListener("click", function () {
+          unlockAndClick();
+          promptNickname({ reason: "edit" });
+        });
+      }
+      if (el.btnGoRetry) {
+        el.btnGoRetry.addEventListener("click", function () {
+          unlockAndClick();
+          if (typeof cb.onRetrySubmit === "function") {
+            cb.onRetrySubmit();
+          }
+        });
+      }
+      if (el.btnNickRandom) {
+        el.btnNickRandom.addEventListener("click", function () {
+          unlockAndClick();
+          if (el.nickInput) {
+            el.nickInput.value = suggestNickname();
+            if (el.nickError) el.nickError.textContent = "";
+            if (typeof el.nickInput.focus === "function") el.nickInput.focus();
+          }
+        });
+      }
+      if (el.btnNickSave) {
+        el.btnNickSave.addEventListener("click", handleNicknameSave);
+      }
+      if (el.btnNickCancel) {
+        el.btnNickCancel.addEventListener("click", function () {
+          unlockAndClick();
+          closeNicknamePrompt();
+        });
+      }
+      if (el.nickInput) {
+        el.nickInput.addEventListener("keydown", function (e) {
+          e.stopPropagation();
+          if (e.key === "Enter") {
+            e.preventDefault();
+            handleNicknameSave();
+          } else if (e.key === "Escape" && nickState.reason === "edit") {
+            e.preventDefault();
+            closeNicknamePrompt();
+          }
+        });
+        el.nickInput.addEventListener("input", function () {
+          if (el.nickError && el.nickError.textContent) {
+            el.nickError.textContent = "";
+          }
+        });
+      }
+      if (el.overlayNickname) {
+        el.overlayNickname.addEventListener("click", function (e) {
+          if (e.target === el.overlayNickname && nickState.reason === "edit") {
+            closeNicknamePrompt();
+          }
+        });
+      }
+      if (el.btnLbRefresh) el.btnLbRefresh.addEventListener("click", function () {
+        unlockAndClick();
+        refreshLeaderboard();
+      });
+      if (el.btnLbClose) el.btnLbClose.addEventListener("click", function () {
+        unlockAndClick();
+        closeLeaderboard();
+      });
+      if (el.overlayLeaderboard) {
+        el.overlayLeaderboard.addEventListener("click", function (e) {
+          if (e.target === el.overlayLeaderboard) closeLeaderboard();
+        });
+      }
+      window.addEventListener("keydown", function (e) {
+        if (e.key !== "Escape") return;
+        if (el.overlayLeaderboard && !el.overlayLeaderboard.hidden) {
+          closeLeaderboard();
+          return;
+        }
+        if (nickState.open && nickState.reason === "edit") {
+          closeNicknamePrompt();
+        }
+      });
       if (el.btnPlay) {
         el.btnPlay.addEventListener("click", function () {
           unlockAndClick();
@@ -846,7 +1394,11 @@
     return {
       sync: sync,
       showToast: showToast,
-      bindTouchControls: bindTouchControls
+      bindTouchControls: bindTouchControls,
+      openLeaderboard: openLeaderboard,
+      closeLeaderboard: closeLeaderboard,
+      promptNickname: promptNickname,
+      closeNicknamePrompt: closeNicknamePrompt
     };
   }
 

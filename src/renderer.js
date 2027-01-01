@@ -279,6 +279,8 @@
     var viewH = 600;
     var dpr = 1;
     var scale = 1;
+    var lastEffScale = 1;
+    var camCol = (DEFAULT_CONFIG.COLS - 1) * 0.5;
     var originX = 400;
     var originY = 400;
 
@@ -355,18 +357,34 @@
       var fitW = viewW / (worldW * 1.015);
       var fitH = viewH / (cfg.TILE_H * 11.4);
 
-      // Fit all 11 columns comfortably on mobile portrait AND look crisp & lush on desktop.
-      if (viewW / viewH < 0.85) {
-        // Portrait mobile: prioritize fitting all 11 columns cleanly with crisp margin.
-        scale = Math.min(fitW, 1.05);
+      // Desktop-matched bold POV on BOTH mobile portrait (w/ horizontal camera pan) and desktop!
+      var isPortrait = viewW / viewH < 0.85;
+      if (isPortrait) {
+        var portraitTarget = Math.min(
+          Math.max(viewW / (cfg.TILE_W * 5.6), fitH * 0.78),
+          viewW / (cfg.TILE_W * 5.2),
+          1.18
+        );
+        scale = clamp(portraitTarget, 0.78, 1.25);
       } else {
         // Landscape desktop/tablet: lush readable scale capped so pixel art stays razor crisp.
         scale = Math.min(fitW, Math.max(0.72, Math.min(fitH, 1.52)));
+        scale = clamp(scale, 0.34, 1.6);
       }
-      scale = clamp(scale, 0.34, 1.6);
+      lastEffScale = scale;
+
+      var centerCol = (cfg.COLS - 1) * 0.5;
+      var halfVisCols = (viewW * 0.5) / (scale * cfg.TILE_W);
+      if (halfVisCols >= centerCol + 0.5) {
+        camCol = centerCol;
+      } else {
+        var minCam = Math.max(0, halfVisCols - 0.5);
+        var maxCam = Math.min(cfg.COLS - 1, cfg.COLS - 0.5 - halfVisCols);
+        camCol = minCam > maxCam ? centerCol : clamp(camCol, minCam, maxCam);
+      }
 
       originX = viewW * 0.5;
-      originY = viewW / viewH < 0.85 ? viewH * 0.64 : viewH * 0.70;
+      originY = isPortrait ? viewH * 0.66 : viewH * 0.70;
       configureCrispness();
     }
 
@@ -383,11 +401,11 @@
     function worldToScreen(row, col, z, cameraRow) {
       var cfg = getCfg();
       var cam = cameraRow != null ? cameraRow : 0;
-      var wx = colToWorldX(col);
+      var wx = colToWorldX(col) - colToWorldX(camCol);
       var wy = rowToWorldY(row, cam) - (z || 0) * cfg.TILE_H;
       return {
-        x: originX + wx * scale,
-        y: originY + wy * scale
+        x: originX + wx * lastEffScale,
+        y: originY + wy * lastEffScale
       };
     }
 
@@ -1894,10 +1912,39 @@
       var juice = getJuice();
       var zoomPunch = juice ? clamp(juice.getZoom() || 1, 0.94, 1.12) : 1;
       var effScale = scale * zoomPunch;
+      lastEffScale = effScale;
 
-      // Compute visible world range covering 100% of canvas height & width
+      var player = state.player || null;
+      var playerRow = player ? (player.visualRow != null ? player.visualRow : player.row) : -99;
+      var playerCol = player ? (player.visualCol != null ? player.visualCol : player.col) : 5;
+      var playerOnRaftObj = player && player.onRaft ? player.onRaft : null;
+
+      // Smooth horizontal camera pan (zero change on wide desktop where all 11 columns fit!)
+      var centerCol = (cfg.COLS - 1) * 0.5;
+      var halfVisCols = (viewW * 0.5) / (effScale * cfg.TILE_W);
+      var targetCamCol = centerCol;
+      if (halfVisCols < centerCol + 0.5) {
+        var minCamCol = Math.max(0, halfVisCols - 0.5);
+        var maxCamCol = Math.min(cfg.COLS - 1, cfg.COLS - 0.5 - halfVisCols);
+        if (minCamCol > maxCamCol) {
+          targetCamCol = centerCol;
+        } else if (state.mode === 'title') {
+          targetCamCol = clamp(centerCol, minCamCol, maxCamCol);
+        } else {
+          targetCamCol = clamp(playerCol, minCamCol, maxCamCol);
+        }
+      }
+      if (Math.abs(targetCamCol - camCol) > 4.5 || dt <= 0) {
+        camCol = targetCamCol;
+      } else {
+        camCol += (targetCamCol - camCol) * (1 - Math.exp(-10 * dt));
+      }
+      var camWorldX = colToWorldX(camCol);
+      var camOffsetX = -camWorldX;
+
+      // Compute visible world range covering 100% of canvas height & width (centered on camCol!)
       var halfVisWorldW = (viewW * 0.5) / effScale + cfg.TILE_W * 2.5;
-      var leftWorldX = -halfVisWorldW;
+      var leftWorldX = camWorldX - halfVisWorldW;
       var fullWorldW = halfVisWorldW * 2;
 
       var topWorldY = -originY / effScale - cfg.TILE_H * 2.5;
@@ -1935,6 +1982,7 @@
         originX: originX,
         originY: originY,
         cameraRow: cameraRow,
+        camCol: camCol,
         minRow: minVisRow,
         maxRow: maxVisRow,
         minVisRow: minVisRow,
@@ -1953,15 +2001,11 @@
       ctx.fillStyle = pal.grassDark;
       ctx.fillRect(0, 0, viewW, viewH);
 
-      // Enter camera world transform with smooth zoom punch around viewport center
+      // Enter camera world transform with smooth zoom punch & horizontal camera follow
       ctx.save();
       ctx.translate(originX + shakeX, originY + shakeY);
       ctx.scale(effScale, effScale);
-
-      var player = state.player || null;
-      var playerRow = player ? (player.visualRow != null ? player.visualRow : player.row) : -99;
-      var playerCol = player ? (player.visualCol != null ? player.visualCol : player.col) : 5;
-      var playerOnRaftObj = player && player.onRaft ? player.onRaft : null;
+      ctx.translate(camOffsetX, 0);
 
       // Ensure crisp smooth sub-pixel rendering for gliding vehicles & player
       ctx.imageSmoothingEnabled = true;
@@ -2593,10 +2637,15 @@
           tileW: cfg.TILE_W,
           tileH: cfg.TILE_H,
           scale: scale,
+          effScale: lastEffScale,
           originX: originX,
           originY: originY,
+          camCol: camCol,
           width: viewW,
           height: viewH,
+          viewW: viewW,
+          viewH: viewH,
+          visibleCols: viewW / (lastEffScale * cfg.TILE_W),
           spritesLoaded: spritesLoaded
         };
       },

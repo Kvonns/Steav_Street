@@ -47,6 +47,15 @@
 
     MILESTONE_EVERY: 10,     // KM milestone stone interval in rows
 
+    SCORING: {
+      POINTS_PER_ROW: 1,
+      POINTS_PER_COIN: 2,
+      FEVER_COIN_MULT: 2,
+      COMBO_POINTS_PER_LEVEL: 3, // e.g. x2 close = +6, x5 FEVER = +15
+      MILESTONE_BONUS: 10,       // +10 every 1 km (10 rows)
+      SHIELD_SAVE_BONUS: 5
+    },
+
     COMBO_DECAY_SEC: 3.4,    // Seconds before near-miss combo decays
     FEVER_COMBO: 5,          // Near-miss combo required for FEVER mode
     SHIELD_INVULN_SEC: 1.3,  // Brief invulnerability after shield absorbs hit
@@ -63,7 +72,12 @@
       totalCoins: 'steav_street_total_coins_v1',
       selectedCharacter: 'steav_street_character_v1',
       muted: 'steav_street_muted',
-      musicMuted: 'steav_street_music_muted'
+      musicMuted: 'steav_street_music_muted',
+      playerId: 'steav_street_player_id_v1',
+      playerName: 'steav_street_player_name_v1',
+      visits: 'steav_street_visits_v1',
+      firstSeen: 'steav_street_first_seen_v1',
+      playerStats: 'steav_street_player_stats_v1'
     }
   };
 

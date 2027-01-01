@@ -623,6 +623,16 @@
       playGongPulse(146.83, 0.14, 1.0);
     },
 
+    playWelcome: function () {
+      if (!canPlay()) return;
+      // Short warm ascending Khmer pentatonic welcoming chime
+      var notes = [392.00, 493.88, 587.33, 783.99];
+      for (var i = 0; i < notes.length; i++) {
+        playRoneatNote(notes[i], i * 0.065, 0.14, 0.36);
+      }
+      playChingTick(true);
+    },
+
     playThunder: function () {
       if (!canPlay()) return;
       playNoise({
