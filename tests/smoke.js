@@ -657,29 +657,25 @@ testAsync('SS.game: nickname gate, rich score sum, auto-submit, strict flat glid
 });
 
 // ---------------------------------------------------------------------------
-// 9. V5/V6 Mobile POV & Keyboard-Precise Touch Controls
+// 9. Mobile POV & Restored Original D-Pad + Simple Touch Controls
 // ---------------------------------------------------------------------------
-test('V5/V6: D-pad removed from HTML/CSS/JS and 1-gesture-1-move touch controls present in ui.js', () => {
+test('Mobile Controls: original D-pad restored in HTML/CSS/JS with simple touchend swipe/tap', () => {
   for (const rel of ['index.html', 'styles.css', 'src/ui.js']) {
     const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-    assert.strictEqual(/touch-controls|\bdpad\b|dpad-btn/.test(content), false, `Found lingering D-pad reference in ${rel}`);
+    assert.ok(/touch-controls|\bdpad\b|dpad-btn/.test(content), `Missing restored D-pad reference in ${rel}`);
+  }
+  const html = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
+  for (const dir of ['up', 'left', 'down', 'right']) {
+    assert.ok(html.includes(`data-dir="${dir}"`), `Missing D-pad button data-dir="${dir}"`);
   }
   const uiSrc = fs.readFileSync(path.join(ROOT, 'src', 'ui.js'), 'utf8');
-  assert.ok(uiSrc.includes('"touchstart"') || uiSrc.includes("'touchstart'"), 'Missing touchstart listener');
-  assert.ok(uiSrc.includes('"touchmove"') || uiSrc.includes("'touchmove'"), 'Missing touchmove listener');
-  assert.ok(uiSrc.includes('"touchend"') || uiSrc.includes("'touchend'"), 'Missing touchend listener');
+  assert.ok(uiSrc.includes('"touchstart"') && uiSrc.includes('"touchmove"') && uiSrc.includes('"touchend"'), 'Missing canvas touch listeners');
   assert.ok(uiSrc.includes('passive: false'), 'touchmove must use passive: false');
-  assert.ok(uiSrc.includes('swipe-fx'), 'Missing tactile .swipe-fx feedback');
-  assert.ok(uiSrc.includes('tap-fx'), 'Missing tactile .tap-fx feedback');
-  assert.ok(uiSrc.includes('gestureFired'), 'Missing 1-gesture-1-move latch');
-  assert.ok(uiSrc.includes('navigator.vibrate'), 'Missing safe navigator.vibrate haptic');
-  assert.strictEqual(uiSrc.includes('anchorX = t.clientX'), false, 'Continuous multi-swipe anchor reset must be removed in V6');
-  const html = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
-  assert.ok(/Tap forward.*Swipe/i.test(html), 'index.html missing V6 mobile touch hint');
 });
 
-test('V6: exhaustive 11-case touch gesture precision suite directly executing src/ui.js listeners', () => {
+test('Mobile Controls: D-pad buttons and simple canvas swipe/tap emit exact moves', () => {
   const listeners = {};
+  const dpadListeners = {};
   let nowMs = 1000;
   const moves = [];
   const overlayState = { leaderboardHidden: true, nicknameHidden: true };
@@ -712,17 +708,26 @@ test('V6: exhaustive 11-case touch gesture precision suite directly executing sr
     closest: () => null
   });
 
+  const makeDpadBtn = (dir) => {
+    const b = makeEl('dpad-' + dir);
+    b.dataset = { dir };
+    b.addEventListener = (type, fn) => { dpadListeners[dir + ':' + type] = fn; };
+    return b;
+  };
+  const dpadBtns = ['up', 'left', 'down', 'right'].map(makeDpadBtn);
+
   const bodyEl = makeEl('body');
   bodyEl.dataset = { mode: 'playing', biome: 'phnom_penh' };
   const canvasEl = makeEl('game-canvas');
-  const lbEl = makeEl('overlay-leaderboard');
-  const nickEl = makeEl('overlay-nickname');
+  const tcEl = makeEl('touch-controls');
+  tcEl.querySelectorAll = () => dpadBtns;
   const rootEl = makeEl('game-root');
 
   const fakeDoc = {
     body: bodyEl,
     getElementById: (id) => {
       if (id === 'game-canvas') return canvasEl;
+      if (id === 'touch-controls') return tcEl;
       if (id === 'game-root') return rootEl;
       if (id === 'overlay-leaderboard') return {
         get hidden() { return overlayState.leaderboardHidden; },
@@ -748,124 +753,47 @@ test('V6: exhaustive 11-case touch gesture precision suite directly executing sr
   const uiCtx = loadScriptsIntoContext(['src/config.js', 'src/ui.js'], {
     document: fakeDoc,
     Date: FakeDate,
-    navigator: { vibrate: () => true },
     addEventListener: () => {}
   });
 
   uiCtx.SS.createUI({ onMove: (dir) => moves.push(dir) });
-  assert.ok(listeners.touchstart && listeners.touchmove && listeners.touchend && listeners.touchcancel, 'Canvas touch listeners missing');
 
-  const emitTouch = (type, touches, changedTouches, target) => {
+  // D-pad buttons emit exact direction
+  for (const dir of ['up', 'left', 'down', 'right']) {
+    moves.length = 0;
+    dpadListeners[dir + ':pointerdown']({ preventDefault: () => {}, stopPropagation: () => {} });
+    assert.strictEqual(moves.join(','), dir, `D-pad ${dir} failed`);
+  }
+
+  const emitTouch = (type, touches, changedTouches) => {
     listeners[type]({
       touches: touches || [],
       changedTouches: changedTouches || touches || [],
-      target: target || canvasEl,
+      target: canvasEl,
       preventDefault: () => {}
     });
   };
-  const resetMoves = () => { moves.length = 0; };
 
-  // 1. Short tap (0 -> 3px, 80ms) => EXACTLY 1 'up'
-  resetMoves();
+  // Quick tap => 'up'
+  moves.length = 0;
   emitTouch('touchstart', [{ identifier: 1, clientX: 200, clientY: 500 }]);
-  nowMs += 40;
-  emitTouch('touchmove', [{ identifier: 1, clientX: 202, clientY: 498 }]);
-  nowMs += 40;
-  emitTouch('touchend', [], [{ identifier: 1, clientX: 203, clientY: 498 }]);
-  assert.strictEqual(moves.join(','), 'up', `Case 1 short tap expected 'up', got [${moves}]`);
+  nowMs += 90;
+  emitTouch('touchend', [], [{ identifier: 1, clientX: 204, clientY: 499 }]);
+  assert.strictEqual(moves.join(','), 'up');
 
-  // 2. Tap with slight thumb jitter (0 -> 14px, 120ms) => EXACTLY 1 'up'
-  resetMoves();
+  // Swipe left => 'left'
+  moves.length = 0;
   emitTouch('touchstart', [{ identifier: 2, clientX: 200, clientY: 500 }]);
-  nowMs += 60;
-  emitTouch('touchmove', [{ identifier: 2, clientX: 210, clientY: 490 }]); // dist=14.14
-  nowMs += 60;
-  emitTouch('touchend', [], [{ identifier: 2, clientX: 208, clientY: 495 }]);
-  assert.strictEqual(moves.join(','), 'up', `Case 2 jitter tap expected 'up', got [${moves}]`);
+  nowMs += 50;
+  emitTouch('touchend', [], [{ identifier: 2, clientX: 140, clientY: 500 }]);
+  assert.strictEqual(moves.join(','), 'left');
 
-  // 3. Small swipe left (0 -> -34px), then drag to -180px & lift => EXACTLY 1 'left'
-  resetMoves();
-  emitTouch('touchstart', [{ identifier: 3, clientX: 200, clientY: 500 }]);
-  nowMs += 30;
-  emitTouch('touchmove', [{ identifier: 3, clientX: 166, clientY: 500 }]);
-  emitTouch('touchmove', [{ identifier: 3, clientX: 100, clientY: 500 }]);
-  emitTouch('touchmove', [{ identifier: 3, clientX: 20, clientY: 500 }]);
-  emitTouch('touchend', [], [{ identifier: 3, clientX: 20, clientY: 500 }]);
-  assert.strictEqual(moves.join(','), 'left', `Case 3 swipe left expected single 'left', got [${moves}]`);
-
-  // 4. Small swipe right (0 -> +34px) => EXACTLY 1 'right'
-  resetMoves();
-  emitTouch('touchstart', [{ identifier: 4, clientX: 200, clientY: 500 }]);
-  emitTouch('touchmove', [{ identifier: 4, clientX: 234, clientY: 500 }]);
-  emitTouch('touchend', [], [{ identifier: 4, clientX: 240, clientY: 500 }]);
-  assert.strictEqual(moves.join(','), 'right', `Case 4 swipe right expected single 'right', got [${moves}]`);
-
-  // 5. Small swipe down (0 -> +34px) => EXACTLY 1 'down'
-  resetMoves();
-  emitTouch('touchstart', [{ identifier: 5, clientX: 200, clientY: 500 }]);
-  emitTouch('touchmove', [{ identifier: 5, clientX: 200, clientY: 534 }]);
-  emitTouch('touchend', [], [{ identifier: 5, clientX: 200, clientY: 540 }]);
-  assert.strictEqual(moves.join(','), 'down', `Case 5 swipe down expected single 'down', got [${moves}]`);
-
-  // 6. Small swipe up (0 -> -34px) => EXACTLY 1 'up' (NO double hop on touchend!)
-  resetMoves();
-  emitTouch('touchstart', [{ identifier: 6, clientX: 200, clientY: 500 }]);
-  emitTouch('touchmove', [{ identifier: 6, clientX: 200, clientY: 466 }]);
-  emitTouch('touchend', [], [{ identifier: 6, clientX: 200, clientY: 460 }]);
-  assert.strictEqual(moves.join(','), 'up', `Case 6 swipe up expected single 'up', got [${moves}]`);
-
-  // 7. Ambiguous 45° start (+22,+22) waits until clearer (+40,+22) => EXACTLY 1 'right'
-  resetMoves();
-  emitTouch('touchstart', [{ identifier: 7, clientX: 200, clientY: 500 }]);
-  emitTouch('touchmove', [{ identifier: 7, clientX: 222, clientY: 522 }]);
-  assert.strictEqual(moves.length, 0, `Case 7 ambiguous 45° should wait, got [${moves}]`);
-  emitTouch('touchmove', [{ identifier: 7, clientX: 240, clientY: 522 }]);
-  emitTouch('touchend', [], [{ identifier: 7, clientX: 240, clientY: 522 }]);
-  assert.strictEqual(moves.join(','), 'right', `Case 7 resolved diagonal expected 'right', got [${moves}]`);
-
-  // 8. Fast flick lifting between move events (maxDist=32 on touchend) => EXACTLY 1 'left'
-  resetMoves();
-  emitTouch('touchstart', [{ identifier: 8, clientX: 200, clientY: 500 }]);
-  nowMs += 20;
-  emitTouch('touchend', [], [{ identifier: 8, clientX: 168, clientY: 500 }]);
-  assert.strictEqual(moves.join(','), 'left', `Case 8 fast flick expected 'left', got [${moves}]`);
-
-  // 9. Long hold (>500ms, <18px) => 0 moves
-  resetMoves();
-  emitTouch('touchstart', [{ identifier: 9, clientX: 200, clientY: 500 }]);
-  nowMs += 550;
-  emitTouch('touchmove', [{ identifier: 9, clientX: 205, clientY: 502 }]);
-  emitTouch('touchend', [], [{ identifier: 9, clientX: 205, clientY: 502 }]);
-  assert.strictEqual(moves.length, 0, `Case 9 long hold expected 0 moves, got [${moves}]`);
-
-  // 10. Secondary finger ignored while primary finger active
-  resetMoves();
-  emitTouch('touchstart', [{ identifier: 10, clientX: 200, clientY: 500 }]);
-  emitTouch('touchstart', [{ identifier: 11, clientX: 300, clientY: 500 }], [{ identifier: 11, clientX: 300, clientY: 500 }]);
-  emitTouch('touchmove', [{ identifier: 11, clientX: 380, clientY: 500 }]);
-  emitTouch('touchend', [{ identifier: 10, clientX: 200, clientY: 500 }], [{ identifier: 11, clientX: 380, clientY: 500 }]);
-  assert.strictEqual(moves.length, 0, `Case 10 secondary finger should be ignored, got [${moves}]`);
-  emitTouch('touchmove', [{ identifier: 10, clientX: 200, clientY: 465 }]);
-  emitTouch('touchend', [], [{ identifier: 10, clientX: 200, clientY: 465 }]);
-  assert.strictEqual(moves.join(','), 'up', `Case 10 primary finger expected 'up', got [${moves}]`);
-
-  // 11. Touches while mode !== 'playing' or modal open => 0 moves
-  resetMoves();
-  bodyEl.dataset.mode = 'title';
-  emitTouch('touchstart', [{ identifier: 12, clientX: 200, clientY: 500 }]);
-  emitTouch('touchend', [], [{ identifier: 12, clientX: 200, clientY: 500 }]);
-  bodyEl.dataset.mode = 'playing';
+  // Modal blocks canvas touch
+  moves.length = 0;
   overlayState.leaderboardHidden = false;
-  emitTouch('touchstart', [{ identifier: 13, clientX: 200, clientY: 500 }]);
-  emitTouch('touchend', [], [{ identifier: 13, clientX: 200, clientY: 500 }]);
-  overlayState.leaderboardHidden = true;
-  overlayState.nicknameHidden = false;
-  emitTouch('touchstart', [{ identifier: 14, clientX: 200, clientY: 500 }]);
-  emitTouch('touchend', [], [{ identifier: 14, clientX: 200, clientY: 500 }]);
-  assert.strictEqual(moves.length, 0, `Case 11 non-playing/modal expected 0 moves, got [${moves}]`);
-
-  // Keep lint happy about unused refs
-  assert.ok(lbEl && nickEl);
+  emitTouch('touchstart', [{ identifier: 3, clientX: 200, clientY: 500 }]);
+  emitTouch('touchend', [], [{ identifier: 3, clientX: 200, clientY: 400 }]);
+  assert.strictEqual(moves.length, 0);
 });
 
 test('V6: SS.game buffers rapid mid-hop sequence (up, up, left, up) and executes all 4 exact hops', () => {

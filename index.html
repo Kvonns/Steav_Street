@@ -237,7 +237,7 @@
           <span class="hint-chip hint-desktop">WASD</span>
           <span class="hint-dot hint-desktop" aria-hidden="true">/</span>
           <span class="hint-chip hint-desktop">Space</span>
-          <span class="hint-chip hint-mobile">Tap forward · Swipe to step</span>
+          <span class="hint-chip hint-mobile">D-Pad / Swipe / Tap</span>
         </div>
       </div>
     </section>
@@ -390,9 +390,33 @@
       </div>
     </section>
 
-  </div>
+    <!-- Mobile / Touch D-Pad (original controls) -->
+    <nav id="touch-controls" aria-label="Movement controls">
+      <div class="dpad">
+        <button type="button" class="dpad-btn dpad-up" data-dir="up" aria-label="Hop forward">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 6l7 9H5l7-9z" fill="#2D221C" stroke="#2D221C" stroke-width="1.5" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button type="button" class="dpad-btn dpad-left" data-dir="left" aria-label="Hop left">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 12l9-7v14l-9-7z" fill="#2D221C" stroke="#2D221C" stroke-width="1.5" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button type="button" class="dpad-btn dpad-down" data-dir="down" aria-label="Hop back">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 18l-7-9h14l-7 9z" fill="#2D221C" stroke="#2D221C" stroke-width="1.5" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button type="button" class="dpad-btn dpad-right" data-dir="right" aria-label="Hop right">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 12l-9 7V5l9 7z" fill="#2D221C" stroke="#2D221C" stroke-width="1.5" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
+    </nav>
 
-  <!-- Classic script tags in exact V4 load order -->
+  </div>
   <script src="src/config.js"></script>
   <script src="src/audio.js"></script>
   <script src="src/juice.js"></script>

@@ -291,6 +291,7 @@
       btnLbClose: document.getElementById("btn-lb-close"),
 
       toastLayer: document.getElementById("toast-layer"),
+      touchControls: document.getElementById("touch-controls"),
       gameRoot: document.getElementById("game-root")
     };
 
@@ -964,129 +965,105 @@
       if (touchBound) return;
       touchBound = true;
 
-      if (!canvas || typeof canvas.addEventListener !== "function") return;
-
-      var SWIPE_THRESHOLD = 26;
-      var TAP_MAX_DIST = 18;
-      var TAP_MAX_MS = 450;
-
-      var startX = 0;
-      var startY = 0;
-      var startAt = 0;
-      var maxDist = 0;
-      var gestureFired = false;
-      var activeTouchId = null;
-
-      function findTouch(list, id) {
-        if (!list) return null;
-        for (var i = 0; i < list.length; i++) {
-          if (list[i].identifier === id) return list[i];
+      if (el.touchControls && typeof el.touchControls.querySelectorAll === "function") {
+        var dpadButtons = el.touchControls.querySelectorAll(".dpad-btn[data-dir]");
+        for (var i = 0; i < dpadButtons.length; i++) {
+          (function (btn) {
+            var dir = btn.dataset.dir;
+            btn.addEventListener(
+              "pointerdown",
+              function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                btn.classList.add("is-pressed");
+                emitMove(dir);
+              },
+              { passive: false }
+            );
+            var clearPressed = function () {
+              btn.classList.remove("is-pressed");
+            };
+            btn.addEventListener("pointerup", clearPressed);
+            btn.addEventListener("pointercancel", clearPressed);
+            btn.addEventListener("pointerleave", clearPressed);
+          })(dpadButtons[i]);
         }
-        return null;
       }
 
-      canvas.addEventListener(
-        "touchstart",
-        function (e) {
-          if (!e || !e.touches) return;
-          // Strictly ignore secondary fingers while primary finger is active
-          if (activeTouchId !== null || e.touches.length !== 1) return;
-          if (isModalBlockingSwipe() || isInteractiveTarget(e.target)) return;
+      if (canvas && typeof canvas.addEventListener === "function") {
+        var startX = 0;
+        var startY = 0;
+        var startAt = 0;
+        var activeTouchId = null;
 
-          var t = e.touches[0];
-          activeTouchId = t.identifier;
-          startX = t.clientX;
-          startY = t.clientY;
-          startAt = Date.now();
-          maxDist = 0;
-          gestureFired = false;
-          if (SS.audio && typeof SS.audio.unlock === "function") {
-            SS.audio.unlock();
-          }
-        },
-        { passive: true }
-      );
-
-      canvas.addEventListener(
-        "touchmove",
-        function (e) {
-          if (isModalBlockingSwipe()) return;
-          if (e && typeof e.preventDefault === "function") {
-            e.preventDefault();
-          }
-          if (activeTouchId === null || gestureFired) return;
-          var t = findTouch(e.touches, activeTouchId);
-          if (!t) return;
-
-          var dx = t.clientX - startX;
-          var dy = t.clientY - startY;
-          var dist = Math.hypot(dx, dy);
-          if (dist > maxDist) maxDist = dist;
-
-          if (dist >= SWIPE_THRESHOLD) {
-            var dir = resolveSwipeDir(dx, dy, dist);
-            if (dir) {
-              // Latch: EXACTLY 1 move per gesture until finger lift!
-              gestureFired = true;
-              spawnSwipeFx(t.clientX, t.clientY, dir);
-              triggerHaptic(8);
-              emitMove(dir);
+        canvas.addEventListener(
+          "touchstart",
+          function (e) {
+            if (!e || !e.touches || e.touches.length !== 1) return;
+            if (isModalBlockingSwipe() || isInteractiveTarget(e.target)) return;
+            var t = e.touches[0];
+            activeTouchId = t.identifier;
+            startX = t.clientX;
+            startY = t.clientY;
+            startAt = Date.now();
+            if (SS.audio && typeof SS.audio.unlock === "function") {
+              SS.audio.unlock();
             }
-          }
-        },
-        { passive: false }
-      );
+          },
+          { passive: true }
+        );
 
-      canvas.addEventListener(
-        "touchend",
-        function (e) {
-          if (activeTouchId === null) return;
-          var matched = findTouch(e && e.changedTouches, activeTouchId);
-          if (!matched) return;
+        canvas.addEventListener(
+          "touchmove",
+          function (e) {
+            if (!isModalBlockingSwipe() && e && typeof e.preventDefault === "function") {
+              e.preventDefault();
+            }
+          },
+          { passive: false }
+        );
 
-          activeTouchId = null;
-          var alreadyFired = gestureFired;
-          gestureFired = false;
+        canvas.addEventListener(
+          "touchend",
+          function (e) {
+            if (isModalBlockingSwipe() || activeTouchId === null) {
+              activeTouchId = null;
+              return;
+            }
+            var matched = null;
+            var changed = (e && e.changedTouches) || [];
+            for (var i = 0; i < changed.length; i++) {
+              if (changed[i].identifier === activeTouchId) {
+                matched = changed[i];
+                break;
+              }
+            }
+            activeTouchId = null;
+            if (!matched) return;
 
-          if (alreadyFired || isModalBlockingSwipe()) return;
-
-          var dx = matched.clientX - startX;
-          var dy = matched.clientY - startY;
-          var endDist = Math.hypot(dx, dy);
-          var peakDist = Math.max(maxDist, endDist);
-          var dt = Date.now() - startAt;
-
-          if (peakDist >= SWIPE_THRESHOLD) {
-            // Fast flick lifted before touchmove crossed axis threshold
+            var dx = matched.clientX - startX;
+            var dy = matched.clientY - startY;
             var absX = Math.abs(dx);
             var absY = Math.abs(dy);
-            var dir =
-              resolveSwipeDir(dx, dy, Math.max(endDist, 42)) ||
-              (absX >= absY ? (dx >= 0 ? "right" : "left") : (dy >= 0 ? "down" : "up"));
-            spawnSwipeFx(matched.clientX, matched.clientY, dir);
-            triggerHaptic(8);
-            emitMove(dir);
-          } else if (peakDist < TAP_MAX_DIST && dt < TAP_MAX_MS) {
-            // Clean single tap = EXACTLY 1 forward hop
-            spawnTapFx(matched.clientX, matched.clientY);
-            triggerHaptic(6);
-            emitMove("up");
-          }
-        },
-        { passive: true }
-      );
+            var dt = Date.now() - startAt;
 
-      canvas.addEventListener(
-        "touchcancel",
-        function (e) {
-          if (activeTouchId === null) return;
-          if (!e || !e.changedTouches || findTouch(e.changedTouches, activeTouchId)) {
+            if (Math.max(absX, absY) >= 24) {
+              emitMove(absX > absY ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up"));
+            } else if (dt < 260) {
+              emitMove("up");
+            }
+          },
+          { passive: true }
+        );
+
+        canvas.addEventListener(
+          "touchcancel",
+          function () {
             activeTouchId = null;
-            gestureFired = false;
-          }
-        },
-        { passive: true }
-      );
+          },
+          { passive: true }
+        );
+      }
     }
 
     function renderLeaderboardRows(result) {

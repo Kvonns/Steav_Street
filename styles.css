@@ -2047,3 +2047,89 @@ body:not([data-mode="title"]) #overlay-title {
   line-height: 1.2;
   flex-shrink: 0;
 }
+
+/* =========================================================
+   Original Mobile / Touch D-Pad
+   ========================================================= */
+#touch-controls {
+  position: fixed;
+  right: calc(16px + var(--safe-right));
+  bottom: calc(18px + var(--safe-bottom));
+  z-index: 13;
+  display: none;
+  pointer-events: none;
+}
+
+body[data-mode="playing"] #touch-controls.is-enabled {
+  display: block;
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  body[data-mode="playing"] #touch-controls {
+    display: block;
+  }
+}
+
+.dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 52px);
+  grid-template-rows: repeat(3, 52px);
+  gap: 5px;
+  pointer-events: none;
+}
+
+.dpad-btn {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: rgba(251, 244, 228, 0.72);
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: 3px 3px 0 rgba(45, 34, 28, 0.85);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  touch-action: manipulation;
+  transition: transform 60ms ease, background 60ms ease;
+}
+
+.dpad-btn svg {
+  width: 24px;
+  height: 24px;
+}
+
+.dpad-btn:active,
+.dpad-btn.is-pressed {
+  background: rgba(247, 201, 87, 0.92);
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.dpad-up {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.dpad-left {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.dpad-down {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+.dpad-right {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+@media (max-width: 560px) {
+  .dpad {
+    grid-template-columns: repeat(3, 48px);
+    grid-template-rows: repeat(3, 48px);
+    gap: 4px;
+  }
+}
